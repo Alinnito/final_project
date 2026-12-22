@@ -153,14 +153,26 @@ class DBConnector:
         except Exception:
             return None
 
-    def execute_raw_query(self, query: str) -> Tuple[List[str], List[Tuple]]:
-        """Выполняет прямой запрос к СУБД и возвращает (колонки, строки)"""
+    def execute_query(self, query: str, department_id: Optional[int] = None):
+        """
+        Выполняет SQL-запрос.
+        Если передан department_id — устанавливает контекст RLS
+        (app.current_department_id) в рамках текущей транзакции через SET LOCAL.
+        Контекст автоматически очищается после COMMIT/ROLLBACK.
+        """
         try:
             cursor = self.conn.cursor()
+            if department_id is not None:
+                cursor.execute("BEGIN")
+                cursor.execute(
+                    "SELECT set_config('app.current_department_id', %s, true)",
+                    (str(department_id),)
+                )
             cursor.execute(query)
             if cursor.description:
                 columns = [desc[0] for desc in cursor.description]
                 rows = cursor.fetchall()
+                self.conn.commit()
                 return columns, rows
             self.conn.commit()
             return ["Результат"], [("Операция успешно завершена",)]

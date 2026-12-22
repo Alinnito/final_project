@@ -454,7 +454,7 @@ class MainWindow(QMainWindow):
 
         # 4. Выполнение в БД
         try:
-            cols, rows = self.db.execute_raw_query(query)
+            cols, rows = self.db.execute_query(query, self.current_user.department_id)
             # Применение динамического маскирования в зависимости от роли
             can_see_raw = self.current_user.can_view_sensitive()
 
@@ -566,7 +566,8 @@ class MainWindow(QMainWindow):
         self.lbl_masked_passport.setText(f"Результат: {self.crypto.mask_passport(passport)}")
 
     def load_employees_table(self):
-        cols, rows = self.db.execute_raw_query("SELECT id, full_name, phone, email, salary_encrypted FROM employees")
+        cols, rows = self.db.execute_query("SELECT id, full_name, phone, email, salary_encrypted FROM employees",
+                                           self.current_user.department_id)
         self.table_employees.setColumnCount(len(cols))
         self.table_employees.setRowCount(len(rows))
         self.table_employees.setHorizontalHeaderLabels(cols)
