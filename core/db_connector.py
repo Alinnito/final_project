@@ -7,6 +7,15 @@ import os
 from typing import List, Tuple, Optional
 from core.config import DatabaseConfig
 from core.crypto_engine import CryptoEngine
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+
+ROLE_TO_DB_USER = {
+    "admin": ("db_admin", "admin_password"),
+    "security_officer": ("db_security_officer", "security_officer_password"),
+    "department_operator": ("db_operator", "operator_password"),
+    "guest": ("db_guest", "guest_password"),
+}
 
 class DBConnector:
     def __init__(self, config: Optional[DatabaseConfig] = None, crypto: Optional[CryptoEngine] = None):
@@ -18,10 +27,10 @@ class DBConnector:
         #self.init_database()
 
     def init_database(self):
-        """Пытается подключиться к PostgreSQL"""
+        """Подключается к PostgreSQL под служебной ролью"""
         try:
             import psycopg2
-            pg_conn = psycopg2.connect(
+            self.conn = psycopg2.connect(
                 host=self.config.host,
                 port=self.config.port,
                 dbname=self.config.dbname,
@@ -29,106 +38,53 @@ class DBConnector:
                 password=self.config.password,
                 connect_timeout=2
             )
-            self.conn = pg_conn
-            self.mode = f"PostgreSQL ({self.config.host}:{self.config.port}/{self.config.dbname})"
+            self.mode = f"PostgreSQL ({self.config.host}:{self.config.port}/{self.config.dbname}) as {self.config.user}"
             self.is_connected = True
-
-            # Инициализация таблиц
-            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            script_path = os.path.join(base_dir, "sql", "init_postgres.sql")
-            self._execute_sql_script(script_path)
-
-            self._seed_sample_data_postgres()
-            return
         except Exception:
             self.conn = None
             self.mode = "PostgreSQL (нет подключения)"
             self.is_connected = False
 
-    def _execute_sql_script(self, script_path: str):
-        if not os.path.exists(script_path):
-            return
-        with open(script_path, "r", encoding="utf-8") as f:
-            sql = f.read()
-        try:
-            cursor = self.conn.cursor()
-            cursor.execute(sql)
-            self.conn.commit()
-        except Exception:
-            self.conn.rollback()
+    def connect_as_role(self, role_code: str):
+        """
+        Переподключается к PostgreSQL под ролью, соответствующей роли приложения.
+        role_code — значение Role.value ("admin", "security_officer", ...)
+        """
+        if role_code not in ROLE_TO_DB_USER:
+            raise ValueError(f"Неизвестная роль: {role_code}")
 
-    def _seed_sample_data_postgres(self):
-        """Заполняет таблицы тестовыми данными с шифрованием (PostgreSQL)"""
-
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM employees")
-        if cursor.fetchone()[0] == 0:
-            emp_data = [
-                (1, "Иванов Алексей Сергеевич", self.crypto.encrypt_field("4510 123456"),
-                 "+7 (916) 111-22-33", "a.ivanov@university.ru",
-                 self.crypto.encrypt_field("145000"), 1),
-                (2, "Петрова Елена Михайловна", self.crypto.encrypt_field("4512 789012"),
-                 "+7 (926) 444-55-66", "e.petrova@university.ru",
-                 self.crypto.encrypt_field("95000"), 2),
-                (3, "Сидоров Дмитрий Павлович", self.crypto.encrypt_field("4515 345678"),
-                 "+7 (903) 777-88-99", "d.sidorov@university.ru",
-                 self.crypto.encrypt_field("120000"), 3),
-            ]
-            cursor.executemany(
-                "INSERT INTO employees (id, full_name, passport_encrypted, phone, email, salary_encrypted, department_id) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                emp_data
+        db_user, pwd_attr = ROLE_TO_DB_USER[role_code]
+        password = getattr(self.config, pwd_attr)
+        if not password:
+            raise ValueError(
+                f"Не задан пароль для роли {db_user}. "
+                f"Установите переменную окружения для {pwd_attr} в secrets.env."
             )
 
-        cursor.execute("SELECT COUNT(*) FROM students")
-        if cursor.fetchone()[0] == 0:
-            stud_data = [
-                (1, "Смирнов Максим Игоревич", "БИБ-21", self.crypto.encrypt_field("4618 901234"),
-                 "+7 (999) 123-45-67", "m.smirnov@stud.ru", self.crypto.encrypt_field("12500"), 2),
-                (2, "Ковалева Анна Викторовна", "БИБ-21", self.crypto.encrypt_field("4619 567890"),
-                 "+7 (999) 765-43-21", "a.kovaleva@stud.ru", self.crypto.encrypt_field("18000"), 2),
-                (3, "Васильев Артем Олегович", "БИБ-22", self.crypto.encrypt_field("4620 112233"),
-                 "+7 (985) 333-22-11", "a.vasiliev@stud.ru", self.crypto.encrypt_field("15000"), 2),
-            ]
-            cursor.executemany(
-                "INSERT INTO students (id, full_name, group_name, passport_encrypted, phone, email, scholarship_encrypted, department_id) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                stud_data
-            )
+        import psycopg2
+        if self.conn:
+            try:
+                self.conn.close()
+            except Exception:
+                pass
 
-        cursor.execute("SELECT COUNT(*) FROM users")
-        if cursor.fetchone()[0] == 0:
-            import hashlib
-            users = [
-                ("admin_root", "AdminPass2026!", 1, 1),
-                ("sec_officer", "SecOfficer2026!", 2, 1),
-                ("operator_dept", "Operator2026!", 3, 2),
-                ("guest_user", "Guest2026!", 4, 1),
-                ("sa", "1234", 1, 1),
-            ]
-            user_rows = []
-            for username, pwd, role_id, dept_id in users:
-                h = hashlib.sha256(pwd.encode("utf-8")).hexdigest()
-                user_rows.append((username, h, role_id, dept_id))
-
-            cursor.executemany(
-                "INSERT INTO users (username, password_hash, role_id, department_id) "
-                "VALUES (%s, %s, %s, %s) ON CONFLICT (username) DO NOTHING",
-                user_rows
-            )
-
-        # Сброс последовательностей, чтобы новые INSERT не падали
-        cursor.execute("SELECT setval('students_id_seq',  (SELECT COALESCE(MAX(id), 1) FROM students))")
-        cursor.execute("SELECT setval('employees_id_seq', (SELECT COALESCE(MAX(id), 1) FROM employees))")
-
-        self.conn.commit()
+        self.conn = psycopg2.connect(
+            host=self.config.host,
+            port=self.config.port,
+            dbname=self.config.dbname,
+            user=db_user,
+            password=password,
+            connect_timeout=2
+        )
+        self.mode = f"PostgreSQL ({self.config.host}:{self.config.port}/{self.config.dbname}) as {db_user}"
+        self.is_connected = True
 
     def authenticate_user(self, username: str, password: str):
         """Проверяет логин/пароль по таблице users. Возвращает dict или None"""
         if not self.conn:
             return None
         try:
-            import hashlib
+            ph = PasswordHasher()
             cursor = self.conn.cursor()
             cursor.execute(
                 "SELECT u.username, u.password_hash, r.code, u.department_id "
@@ -142,7 +98,9 @@ class DBConnector:
                 return None
 
             stored_hash = row[1]
-            if hashlib.sha256(password.encode("utf-8")).hexdigest() != stored_hash:
+            try:
+                ph.verify(stored_hash, password)
+            except VerifyMismatchError:
                 return None
 
             return {

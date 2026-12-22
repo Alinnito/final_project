@@ -10,13 +10,6 @@ from PySide6.QtNetwork import QNetworkInterface, QHostAddress, QAbstractSocket
 from core.db_connector import DBConnector
 import hashlib
 
-DEMO_USERS = {
-    "sa": (hashlib.sha256(b"1234").hexdigest(),"admin", 1),
-    "sec_officer": (hashlib.sha256(b"SecOfficer2026!").hexdigest(),"security_officer", 1),
-    "operator_dept": (hashlib.sha256(b"Operator2026!").hexdigest(), "department_operator", 2),
-    "guest_user": (hashlib.sha256(b"Guest2026!").hexdigest(), "guest", 1),
-}
-
 class LoginDialog(QDialog):
     """Диалог входа: логин, пароль, IP-адрес """
 
@@ -116,6 +109,16 @@ class LoginDialog(QDialog):
         user = self.db.authenticate_user(username, password)
         if not user:
             QMessageBox.critical(self, "Отказ", "Неверный логин или пароль.")
+            return
+
+        # Переподключиться под ролью PostgreSQL, соответствующей роли приложения
+        try:
+            self.db.connect_as_role(user["role"])
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Ошибка подключения",
+                f"Не удалось подключиться под ролью PostgreSQL: {e}"
+            )
             return
 
         self.session = self.rbac.create_session(

@@ -123,11 +123,17 @@ class MainWindow(QMainWindow):
         self.crypto = CryptoEngine()
         self.db = db_connector or DBConnector()
         self.sqli = SQLiDetector()
-        self.audit = AuditLogger(self.crypto, db_connector=self.db)
         self.rbac = rbac or RBACManager()
 
         self.current_user = current_user or self.rbac.create_session(
             "guest_user", "guest", "127.0.0.1"
+        )
+
+        can_view_audit = self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS)
+        self.audit = AuditLogger(
+            self.crypto,
+            db_connector=self.db,
+            load_history=can_view_audit
         )
 
         self.init_ui()

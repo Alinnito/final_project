@@ -11,10 +11,17 @@ from dataclasses import dataclass, field
 class DatabaseConfig:
     host: str = os.getenv("DB_HOST", "localhost")
     port: int = int(os.getenv("DB_PORT", "5432"))
-    dbname: str = os.getenv("DB_NAME", "TEST")
+    dbname: str = os.getenv("DB_NAME", "test")
+
+    # Служебное подключение - суперпользователь.
     user: str = os.getenv("DB_USER", "sa")
     password: str = os.getenv("DB_PASS", "1234")
-    use_sqlite_fallback: bool = True
+
+    # Пароли ролей PostgreSQL (из secrets.env, генерируются generate_secrets.py)
+    admin_password: str = os.getenv("DB_ADMIN_PASSWORD", "")
+    security_officer_password: str = os.getenv("DB_SECURITY_OFFICER_PASSWORD", "")
+    operator_password: str = os.getenv("DB_OPERATOR_PASSWORD", "")
+    guest_password: str = os.getenv("DB_GUEST_PASSWORD", "")
 
 @dataclass
 class SecurityConfig:
