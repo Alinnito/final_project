@@ -15,7 +15,25 @@ from cryptography.fernet import Fernet
 class CryptoEngine:
     def __init__(self, config: Optional[SecurityConfig] = None):
         self.config = config or SecurityConfig()
-        self.fernet = Fernet(self.config.encryption_key)
+
+        if not self.config.encryption_key:
+            raise ValueError(
+                "DBSEC_ENCRYPTION_KEY не задан. "
+                "Установите переменную окружения перед запуском."
+            )
+        if not self.config.audit_hmac_secret:
+            raise ValueError(
+                "DBSEC_AUDIT_HMAC_SECRET не задан. "
+                "Установите переменную окружения перед запуском."
+            )
+
+        try:
+            self.fernet = Fernet(self.config.encryption_key)
+        except Exception as e:
+            raise ValueError(
+                f"DBSEC_ENCRYPTION_KEY имеет неверный формат (нужен base64-ключ Fernet): {e}"
+            )
+
         self.hmac_secret = self.config.audit_hmac_secret
 
     def encrypt_field(self, plaintext: str) -> str:

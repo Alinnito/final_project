@@ -5,7 +5,7 @@
 """
 import os
 from typing import List, Dict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 @dataclass
 class DatabaseConfig:
@@ -19,9 +19,13 @@ class DatabaseConfig:
 @dataclass
 class SecurityConfig:
     # Симметричный ключ Fernet (AES-128 в режиме CBC с аутентификацией HMAC-SHA256)
-    encryption_key: bytes = b'vE9qT1zQyW5X8K7mP3nL0bJ6cV4xF2gH9sD8aM1kO4I='
+    encryption_key: bytes = field(
+        default_factory=lambda: os.getenv("DBSEC_ENCRYPTION_KEY", "").encode("utf-8")
+    )
     # Соль для хеширования записей журнала аудита
-    audit_hmac_secret: bytes = b'EnterpriseDBSecuritySecret2026_AuditSalt!'
+    audit_hmac_secret: bytes = field(
+        default_factory=lambda: os.getenv("DBSEC_AUDIT_HMAC_SECRET", "").encode("utf-8")
+    )
     # Пороговые значения риска (от 0 до 100)
     risk_threshold_low: int = 25
     risk_threshold_medium: int = 50
