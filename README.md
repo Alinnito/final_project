@@ -19,10 +19,21 @@
 |Tamper-Evident Audit Logger| core/audit_logger.py|HMAC-SHA256, журнал в БД|
 |DB Connector| core/db_connector.py|PostgreSQL|
 
-## Установка зависимостей
+## Первичная настройка
+### Установка зависимостей
 
 ```bash
 pip install -r requirements.txt
+```
+
+### Создание файлов секретов
+```bash
+cp secrets.env.example secrets.env
+```
+### Генерация ключей
+```bash
+python -c "from cryptography.fernet import Fernet; print('DBSEC_ENCRYPTION_KEY=' + Fernet.generate_key().decode())" > secrets.env
+python -c "import secrets; print('DBSEC_AUDIT_HMAC_SECRET=' + secrets.token_urlsafe(48))" >> secrets.env
 ```
 
 ## Настройка PostgreSQL (опционально)
