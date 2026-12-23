@@ -13,8 +13,8 @@ from argon2.exceptions import VerifyMismatchError
 ROLE_TO_DB_USER = {
     "admin": ("db_admin", "admin_password"),
     "security_officer": ("db_security_officer", "security_officer_password"),
-    "department_operator": ("db_operator", "operator_password"),
-    "guest": ("db_guest", "guest_password"),
+    "teacher": ("db_teacher", "teacher_password"),
+    "student": ("db_student", "student_password"),
 }
 
 class DBConnector:
@@ -87,9 +87,13 @@ class DBConnector:
             ph = PasswordHasher()
             cursor = self.conn.cursor()
             cursor.execute(
-                "SELECT u.username, u.password_hash, r.code, u.department_id "
+                "SELECT u.username, u.password_hash, r.code, "
+                "COALESCE(t.department_id, s.department_id) AS department_id, "
+                "u.teacher_id, u.student_id "
                 "FROM users u "
                 "JOIN roles r ON u.role_id = r.id "
+                "LEFT JOIN teachers t ON u.teacher_id = t.id "
+                "LEFT JOIN students s ON u.student_id = s.id "
                 "WHERE u.username = %s AND u.is_active = TRUE",
                 (username,)
             )
@@ -107,11 +111,13 @@ class DBConnector:
                 "username": row[0],
                 "role": row[2],
                 "department_id": row[3],
+                "teacher_id": row[4],
+                "student_id": row[5],
             }
         except Exception:
             return None
 
-    def execute_query(self, query: str, department_id: Optional[int] = None):
+    def execute_query(self, query: str, department_id: Optional[int] = None, student_id: Optional[int] = None):
         """
         Выполняет SQL-запрос.
         Если передан department_id — устанавливает контекст RLS
@@ -126,6 +132,11 @@ class DBConnector:
                     "SELECT set_config('app.current_department_id', %s, true)",
                     (str(department_id),)
                 )
+                if student_id is not None:
+                    cursor.execute(
+                        "SELECT set_config('app.current_student_id', %s, true)",
+                        (str(student_id),)
+                    )
             cursor.execute(query)
             if cursor.description:
                 columns = [desc[0] for desc in cursor.description]

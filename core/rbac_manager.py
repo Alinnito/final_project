@@ -17,11 +17,10 @@ class Permission(Enum):
 class Role(Enum):
     ADMIN = "admin"
     SECURITY_OFFICER = "security_officer"
-    DEPARTMENT_OPERATOR = "department_operator"
-    GUEST = "guest"
+    TEACHER = "teacher"
+    STUDENT = "student"
 
-# Матрица прав доступа
-ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
+ROLE_PERMISSIONS = {
     Role.ADMIN: {
         Permission.READ_PUBLIC,
         Permission.READ_SENSITIVE,
@@ -29,29 +28,32 @@ ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
         Permission.EXECUTE_DDL,
         Permission.CONFIGURE_SECURITY,
         Permission.VIEW_AUDIT_LOGS,
-        Permission.EXPORT_INCIDENTS
+        Permission.EXPORT_INCIDENTS,
     },
     Role.SECURITY_OFFICER: {
         Permission.READ_PUBLIC,
         Permission.CONFIGURE_SECURITY,
         Permission.VIEW_AUDIT_LOGS,
-        Permission.EXPORT_INCIDENTS
+        Permission.EXPORT_INCIDENTS,
     },
-    Role.DEPARTMENT_OPERATOR: {
+    Role.TEACHER: {
         Permission.READ_PUBLIC,
-        Permission.WRITE_DATA
+        Permission.WRITE_DATA,
     },
-    Role.GUEST: {
-        Permission.READ_PUBLIC
-    }
+    Role.STUDENT: {
+        Permission.READ_PUBLIC,
+    },
 }
 
 class UserSession:
-    def __init__(self, username: str, role: Role, ip_address: str, department_id: int = 1):
+    def __init__(self, username, role, ip_address, department_id=1,
+                 teacher_id=None, student_id=None):
         self.username = username
         self.role = role
         self.ip_address = ip_address
         self.department_id = department_id
+        self.teacher_id = teacher_id
+        self.student_id = student_id
 
     def has_permission(self, perm: Permission) -> bool:
         allowed = ROLE_PERMISSIONS.get(self.role, set())
@@ -64,12 +66,12 @@ class RBACManager:
     def __init__(self):
         self.active_sessions: Dict[str, UserSession] = {}
 
-    def create_session(self, username: str, role_str: str, ip: str, dept_id: int = 1) -> UserSession:
+    def create_session(self, username, role_str, ip, dept_id=1, teacher_id=None, student_id=None) -> UserSession:
         try:
             role = Role(role_str.lower())
         except ValueError:
-            role = Role.GUEST
-        session = UserSession(username, role, ip, dept_id)
+            raise ValueError(f"Неизвестная роль: {role_str}")
+        session = UserSession(username, role, ip, dept_id, teacher_id, student_id)
         self.active_sessions[username] = session
         return session
 

@@ -1,4 +1,4 @@
--- 1. Подразделения
+-- Подразделения
 CREATE TABLE IF NOT EXISTS departments (
     id SERIAL PRIMARY KEY,
     name VARCHAR(128) NOT NULL,
@@ -6,8 +6,15 @@ CREATE TABLE IF NOT EXISTS departments (
     confidentiality_level INT DEFAULT 1
 );
 
--- 2. Сотрудники
-CREATE TABLE IF NOT EXISTS employees (
+-- Должности
+CREATE TABLE IF NOT EXISTS positions (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(128) NOT NULL,
+    description TEXT
+);
+
+-- Сотрудники
+CREATE TABLE IF NOT EXISTS teachers (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(128) NOT NULL,
     passport_encrypted TEXT NOT NULL,
@@ -15,10 +22,15 @@ CREATE TABLE IF NOT EXISTS employees (
     email VARCHAR(64) NOT NULL,
     salary_encrypted TEXT NOT NULL,
     department_id INT REFERENCES departments(id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    position_id INT REFERENCES positions(id),
+    hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    dismissal_date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_dismissal_after_hire
+        CHECK (dismissal_date IS NULL OR dismissal_date >= hire_date)
 );
 
--- 3. Студенты
+-- Студенты
 CREATE TABLE IF NOT EXISTS students (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(128) NOT NULL,
@@ -30,49 +42,37 @@ CREATE TABLE IF NOT EXISTS students (
     department_id INT REFERENCES departments(id)
 );
 
--- 4. Должности
-CREATE TABLE IF NOT EXISTS positions (
+-- Справочник дисциплин
+CREATE TABLE IF NOT EXISTS subjects (
     id SERIAL PRIMARY KEY,
-    title VARCHAR(128) NOT NULL,
-    grade VARCHAR(16),
+    name VARCHAR(128) NOT NULL UNIQUE,
+    code VARCHAR(32) UNIQUE,
     description TEXT
 );
 
--- 5. Связь сотрудник - должность
-CREATE TABLE IF NOT EXISTS employee_positions (
-    id SERIAL PRIMARY KEY,
-    employee_id INT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-    position_id INT NOT NULL REFERENCES positions(id) ON DELETE RESTRICT,
-    appointed_at DATE NOT NULL DEFAULT CURRENT_DATE,
-    dismissed_at DATE,
-    is_current BOOLEAN DEFAULT TRUE,
-    CONSTRAINT uq_employee_current_position UNIQUE (employee_id, is_current)
-        DEFERRABLE INITIALLY DEFERRED
-);
-
--- 6. Кабинеты
+-- Кабинеты
 CREATE TABLE IF NOT EXISTS classrooms (
     id SERIAL PRIMARY KEY,
     number VARCHAR(16) NOT NULL UNIQUE,
     building VARCHAR(64),
-    capacity INT,
-    has_projector BOOLEAN DEFAULT FALSE
+    capacity INT
 );
 
--- 7. Занятия
+-- Занятия
 CREATE TABLE IF NOT EXISTS lessons (
     id SERIAL PRIMARY KEY,
-    subject VARCHAR(128) NOT NULL,
-    teacher_id INT NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,
+    subject_id INT NOT NULL REFERENCES subjects(id) ON DELETE RESTRICT,
+    teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE RESTRICT,
     classroom_id INT NOT NULL REFERENCES classrooms(id) ON DELETE RESTRICT,
     lesson_date DATE NOT NULL,
     start_time TIME NOT NULL,
     end_time TIME NOT NULL,
     lesson_type VARCHAR(16) DEFAULT 'lecture',
+    group_name VARCHAR(32),
     CONSTRAINT chk_lesson_time CHECK (end_time > start_time)
 );
 
--- 8. Роли
+-- Роли
 CREATE TABLE IF NOT EXISTS roles (
     id SERIAL PRIMARY KEY,
     code VARCHAR(32) NOT NULL UNIQUE,
@@ -80,18 +80,19 @@ CREATE TABLE IF NOT EXISTS roles (
     description TEXT
 );
 
--- 9. Пользователи
+-- Пользователи
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username VARCHAR(64) NOT NULL UNIQUE,
     password_hash VARCHAR(128) NOT NULL,
     role_id INT NOT NULL REFERENCES roles(id),
-    department_id INT REFERENCES departments(id),
+    teacher_id INT REFERENCES teachers(id),
+    student_id INT REFERENCES students(id),
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 10. Аудит логов
+-- Аудит логов
 CREATE TABLE IF NOT EXISTS audit_logs (
     id SERIAL PRIMARY KEY,
     event_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -105,19 +106,62 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     integrity_hmac VARCHAR(64) NOT NULL
 );
 
+-- Оценки
+CREATE TABLE IF NOT EXISTS grades (
+    id SERIAL PRIMARY KEY,
+    student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    subject_id INT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    grade INT NOT NULL CHECK (grade BETWEEN 2 AND 5),
+    grade_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    teacher_id INT REFERENCES teachers(id),
+    comment TEXT,
+    UNIQUE (student_id, subject_id, grade_date)
+);
+
+-- Посещаемость
+CREATE TABLE IF NOT EXISTS attendance (
+    id SERIAL PRIMARY KEY,
+    student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    lesson_id INT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('Присутствовал', 'Отсутствовал', 'Опоздал', 'Нет по уважительной причине')),
+    note TEXT,
+    UNIQUE (student_id, lesson_id)
+);
+
+INSERT INTO subjects (id, name, code, description) VALUES
+    (1, 'Основы информационной безопасности', 'IB101', 'Базовый курс ИБ'),
+    (2, 'Криптография', 'CR201', 'Симметричные и асимметричные шифры'),
+    (3, 'Программирование', 'PR101', 'Основы программирования'),
+    (4, 'Математический анализ', 'MA101', 'Дифференциальное и интегральное исчисление')
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO departments (id, name, code, confidentiality_level) VALUES
     (1, 'Управление информационной безопасности', 'CISO', 3),
     (2, 'Кафедра кибербезопасности', 'KIB', 2),
-    (3, 'Бухгалтерия и отдел кадров', 'HR_FIN', 3)
+    (3, 'Кафедра прикладной математики', 'KPM', 2)
 ON CONFLICT (id) DO NOTHING;
-
-SELECT setval('audit_logs_id_seq', (SELECT COALESCE(MAX(id), 1) FROM audit_logs));
 
 INSERT INTO roles (id, code, name, description) VALUES
-    (1, 'admin',               'Администратор',         'Полный доступ'),
-    (2, 'security_officer',    'Офицер ИБ',             'Настройка ИБ и аудит'),
-    (3, 'department_operator', 'Оператор подразделения','Чтение публичных, запись данных'),
-    (4, 'guest',               'Гость',                 'Только чтение публичных')
+    (1, 'admin', 'Администратор', 'Полный доступ'),
+    (2, 'security_officer', 'Офицер ИБ', 'Настройка ИБ и аудит'),
+    (3, 'teacher', 'Преподаватель', 'Свои студенты, своё расписание'),
+    (4, 'student', 'Студент', 'Только свои данные')
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO positions (id, title, description) VALUES
+    (1, 'Профессор', 'Высшая должность'),
+    (2, 'Доцент', 'Средняя должность'),
+    (3, 'Старший преподаватель', 'Базовая должность')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO classrooms (id, number, building, capacity) VALUES
+    (1, '101', 'Корпус А', 30),
+    (2, '202', 'Корпус Б', 25),
+    (3, '303', 'Корпус В', 40)
+ON CONFLICT (id) DO NOTHING;
+
+SELECT setval('subjects_id_seq', (SELECT COALESCE(MAX(id), 1) FROM subjects));
+SELECT setval('departments_id_seq', (SELECT COALESCE(MAX(id), 1) FROM departments));
 SELECT setval('roles_id_seq', (SELECT COALESCE(MAX(id), 1) FROM roles));
+SELECT setval('positions_id_seq', (SELECT COALESCE(MAX(id), 1) FROM positions));
+SELECT setval('classrooms_id_seq', (SELECT COALESCE(MAX(id), 1) FROM classrooms));

@@ -20,8 +20,8 @@ class DatabaseConfig:
     # Пароли ролей PostgreSQL (из secrets.env, генерируются generate_secrets.py)
     admin_password: str = os.getenv("DB_ADMIN_PASSWORD", "")
     security_officer_password: str = os.getenv("DB_SECURITY_OFFICER_PASSWORD", "")
-    operator_password: str = os.getenv("DB_OPERATOR_PASSWORD", "")
-    guest_password: str = os.getenv("DB_GUEST_PASSWORD", "")
+    teacher_password: str = os.getenv("DB_TEACHER_PASSWORD", "")
+    student_password: str = os.getenv("DB_STUDENT_PASSWORD", "")
 
 @dataclass
 class SecurityConfig:

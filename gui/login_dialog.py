@@ -122,6 +122,8 @@ class LoginDialog(QDialog):
             return
 
         self.session = self.rbac.create_session(
-            user["username"], user["role"], ip, user["department_id"]
+            user["username"], user["role"], ip, user["department_id"],
+            teacher_id=user.get("teacher_id"),
+            student_id=user.get("student_id"),
         )
         self.accept()
