@@ -123,15 +123,20 @@ class MainWindow(QMainWindow):
         self.crypto = CryptoEngine()
         self.db = db_connector or DBConnector()
         self.sqli = SQLiDetector()
-        self.audit = AuditLogger(self.crypto, db_connector=self.db)
         self.rbac = rbac or RBACManager()
 
         self.current_user = current_user or self.rbac.create_session(
             "guest_user", "guest", "127.0.0.1"
         )
 
+        can_view_audit = self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS)
+        self.audit = AuditLogger(
+            self.crypto,
+            db_connector=self.db,
+            load_history=can_view_audit
+        )
+
         self.init_ui()
-        # self.preload_demo_logs() тестовые записи для аудита
         self.update_dashboard_metrics()
 
     def init_ui(self):
@@ -261,15 +266,15 @@ class MainWindow(QMainWindow):
         self.combo_presets.addItem("Легитимный: Выборка студентов кафедры",
                                    "SELECT id, full_name, group_name FROM students WHERE group_name = 'БИБ-21';")
         self.combo_presets.addItem("Легитимный: Запрос данных сотрудника",
-                                   "SELECT id, full_name, phone, email FROM employees WHERE id = 1;")
+                                   "SELECT id, full_name, phone, email FROM teachers WHERE id = 1;")
         self.combo_presets.addItem("Атака SQLi 1: Логическое тождество (Tautology Bypass)",
                                    "SELECT * FROM users WHERE username = 'admin' OR '1'='1' -- AND pass = 'pwd';")
         self.combo_presets.addItem("Атака SQLi 2: Внедрение UNION SELECT для кражи данных",
-                                   "SELECT full_name FROM students UNION SELECT passport_encrypted FROM employees; --")
+                                   "SELECT full_name FROM students UNION SELECT passport_encrypted FROM teachers; --")
         self.combo_presets.addItem("Атака SQLi 3: Составной запрос (Stacked Query / DROP)",
-                                   "SELECT id FROM employees; DROP TABLE students; --")
+                                   "SELECT id FROM teachers; DROP TABLE students; --")
         self.combo_presets.addItem("Атака SQLi 4: Слепая инъекция по времени (Time-Based)",
-                                   "SELECT * FROM employees WHERE id = 1 AND pg_sleep(5);")
+                                   "SELECT * FROM teachers WHERE id = 1 AND pg_sleep(5);")
         self.combo_presets.addItem("Атака SQLi 5: Попытка чтения системного каталога",
                                    "SELECT table_name FROM information_schema.tables WHERE table_schema='public';")
         self.combo_presets.currentIndexChanged.connect(self.on_preset_selected)
@@ -383,11 +388,11 @@ class MainWindow(QMainWindow):
         # Таблица защищенных данных из базы
         gb_db_data = QGroupBox("Таблица сотрудников (данные с динамическим маскированием)")
         db_layout = QVBoxLayout(gb_db_data)
-        self.table_employees = QTableWidget()
-        db_layout.addWidget(self.table_employees)
-        btn_refresh_emp = QPushButton("Загрузить данные из базы")
-        btn_refresh_emp.clicked.connect(self.load_employees_table)
-        db_layout.addWidget(btn_refresh_emp)
+        self.table_teachers = QTableWidget()
+        db_layout.addWidget(self.table_teachers)
+        btn_refresh_teach = QPushButton("Загрузить данные из базы")
+        btn_refresh_teach.clicked.connect(self.load_teachers_table)
+        db_layout.addWidget(btn_refresh_teach)
         layout.addWidget(gb_db_data)
 
     # --- Обработчики событий ---
@@ -454,7 +459,7 @@ class MainWindow(QMainWindow):
 
         # 4. Выполнение в БД
         try:
-            cols, rows = self.db.execute_raw_query(query)
+            cols, rows = self.db.execute_query(query, self.current_user.department_id, self.current_user.student_id)
             # Применение динамического маскирования в зависимости от роли
             can_see_raw = self.current_user.can_view_sensitive()
 
@@ -488,13 +493,6 @@ class MainWindow(QMainWindow):
             self.table_results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         except Exception as e:
             QMessageBox.critical(self, "Ошибка выполнения SQL", f"Ошибка СУБД: {str(e)}")
-
-    def preload_demo_logs(self):
-        """Заполняет аудит начальными тестовыми событиями."""
-        self.audit.log_event("admin_root", "192.168.1.10", "SELECT * FROM departments;", 5, False, None)
-        self.audit.log_event("operator_dept", "192.168.1.45", "SELECT id, full_name, phone FROM students WHERE group_name = 'БИБ-21';", 10, False, None)
-        self.audit.log_event("ext_attacker", "85.140.24.112", "SELECT * FROM users WHERE username = 'admin' OR '1'='1' --", 85, True, "Authentication Bypass")
-        self.audit.log_event("ext_attacker", "85.140.24.112", "SELECT full_name FROM students UNION SELECT passport_encrypted FROM employees; --", 95, True, "Information Disclosure")
 
     def load_audit_table(self, only_incidents=False):
         records = self.audit.get_incidents() if only_incidents else self.audit.records
@@ -565,11 +563,12 @@ class MainWindow(QMainWindow):
         self.lbl_masked_email.setText(f"Результат: {self.crypto.mask_email(email)}")
         self.lbl_masked_passport.setText(f"Результат: {self.crypto.mask_passport(passport)}")
 
-    def load_employees_table(self):
-        cols, rows = self.db.execute_raw_query("SELECT id, full_name, phone, email, salary_encrypted FROM employees")
-        self.table_employees.setColumnCount(len(cols))
-        self.table_employees.setRowCount(len(rows))
-        self.table_employees.setHorizontalHeaderLabels(cols)
+    def load_teachers_table(self):
+        cols, rows = self.db.execute_query("SELECT id, full_name, phone, email, salary_encrypted FROM teachers",
+                                           self.current_user.department_id, self.current_user.student_id)
+        self.table_teachers.setColumnCount(len(cols))
+        self.table_teachers.setRowCount(len(rows))
+        self.table_teachers.setHorizontalHeaderLabels(cols)
 
         can_see = self.current_user.can_view_sensitive()
         for r_idx, row in enumerate(rows):
@@ -588,8 +587,8 @@ class MainWindow(QMainWindow):
                     decrypted = self.crypto.decrypt_field(cell_str)
                     cell_str = f"{decrypted} [Расшифровано]"
 
-                self.table_employees.setItem(r_idx, c_idx, QTableWidgetItem(cell_str))
-        self.table_employees.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+                self.table_teachers.setItem(r_idx, c_idx, QTableWidgetItem(cell_str))
+        self.table_teachers.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
     def simulate_tampering(self):
         if not self.audit.records:

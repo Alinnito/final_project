@@ -2,21 +2,21 @@
 Главная точка входа в программу DBSecGuard (Комплекс защиты баз данных PostgreSQL)
 """
 import sys
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / "secrets.env")
+
+from PySide6.QtWidgets import QApplication
 from core.rbac_manager import RBACManager
 from core.db_connector import DBConnector
-
+from gui.login_dialog import LoginDialog
+from gui.main_window import MainWindow
 
 def main():
-    from pathlib import Path
-    from dotenv import load_dotenv
 
-    BASE_DIR = Path(__file__).resolve().parent
-    load_dotenv(BASE_DIR / "secrets.env")
     # Запуск графического интерфейса
-    from PySide6.QtWidgets import QApplication
-    from gui.login_dialog import LoginDialog
-    from gui.main_window import MainWindow
-
     app = QApplication(sys.argv)
 
     db = DBConnector()
