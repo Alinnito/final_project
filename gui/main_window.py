@@ -125,9 +125,9 @@ class MainWindow(QMainWindow):
         self.sqli = SQLiDetector()
         self.rbac = rbac or RBACManager()
 
-        self.current_user = current_user or self.rbac.create_session(
-            "guest_user", "guest", "127.0.0.1"
-        )
+        if current_user is None:
+            raise ValueError("Пользователь не найден")
+        self.current_user = current_user
 
         can_view_audit = self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS)
         self.audit = AuditLogger(
@@ -136,8 +136,15 @@ class MainWindow(QMainWindow):
             load_history=can_view_audit
         )
 
+        # Checkpoint при запуске
+        if can_view_audit and self.audit.records:
+            corrupted = self.audit.verify_all_records()
+            if not corrupted:
+                self.audit.export_checkpoint()
+
         self.init_ui()
         self.update_dashboard_metrics()
+        self.load_audit_table()
 
     def init_ui(self):
         central_widget = QWidget()
@@ -235,17 +242,13 @@ class MainWindow(QMainWindow):
         btn_verify.clicked.connect(self.verify_audit_integrity)
         act_layout.addWidget(btn_verify)
 
-        btn_tamper = QPushButton("🧪 Симулировать подделку аудита")
-        btn_tamper.clicked.connect(self.simulate_tampering)
-        act_layout.addWidget(btn_tamper)
-
-        btn_repair = QPushButton("🔧 Восстановить целостность аудита (пересчёт HMAC)")
-        btn_repair.clicked.connect(self.repair_audit_integrity)
-        act_layout.addWidget(btn_repair)
-
         btn_export = QPushButton("💾 Экспорт отчета об инцидентах (JSON)")
         btn_export.clicked.connect(self.export_audit_json)
         act_layout.addWidget(btn_export)
+
+        btn_checkpoint = QPushButton("📌 Экспортировать checkpoint")
+        btn_checkpoint.clicked.connect(self.export_checkpoint)
+        act_layout.addWidget(btn_checkpoint)
 
         layout.addWidget(act_box)
         layout.addStretch()
@@ -423,16 +426,21 @@ class MainWindow(QMainWindow):
 
         # 2. Логирование в аудит
         is_blocked = (result.action == "BLOCK")
-        self.audit.log_event(
-            username=self.current_user.username,
-            client_ip=self.current_user.ip_address,
-            query=query,
-            risk_score=result.risk_score,
-            is_blocked=is_blocked,
-            incident_type=", ".join(result.attack_categories) if result.attack_categories else None
-        )
-        self.update_dashboard_metrics()
-        self.load_audit_table()
+        first_word = query.strip().split()[0].upper() if query.strip() else ""
+        operation = first_word if first_word in ("SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE",
+                                                 "TRUNCATE") else "SELECT"
+
+        if is_blocked or operation == "SELECT":
+            self.audit.log_event(
+                username=self.current_user.username,
+                client_ip=self.current_user.ip_address,
+                query=query,
+                risk_score=result.risk_score,
+                is_blocked=is_blocked,
+                incident_type=", ".join(result.attack_categories) if result.attack_categories else None
+            )
+            self.update_dashboard_metrics()
+            self.load_audit_table()
 
         # 3. Блокировка при угрозе
         if is_blocked:
@@ -446,7 +454,6 @@ class MainWindow(QMainWindow):
             return
 
         # После проверки WAF, перед выполнением
-        first_word = query.strip().split()[0].upper() if query.strip() else ""
         ddl_ops = {"DROP", "ALTER", "CREATE", "TRUNCATE"}
         dml_ops = {"INSERT", "UPDATE", "DELETE"}
 
@@ -460,6 +467,12 @@ class MainWindow(QMainWindow):
         # 4. Выполнение в БД
         try:
             cols, rows = self.db.execute_query(query, self.current_user.department_id, self.current_user.student_id)
+
+            if operation in ("INSERT", "UPDATE", "DELETE"):
+                self.audit.reload()
+                self.load_audit_table()
+                self.update_dashboard_metrics()
+
             # Применение динамического маскирования в зависимости от роли
             can_see_raw = self.current_user.can_view_sensitive()
 
@@ -495,31 +508,36 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Ошибка выполнения SQL", f"Ошибка СУБД: {str(e)}")
 
     def load_audit_table(self, only_incidents=False):
+        self.audit.reload()
         records = self.audit.get_incidents() if only_incidents else self.audit.records
         self.table_audit.setRowCount(len(records))
-
         for idx, r in enumerate(reversed(records)):
             self.table_audit.setItem(idx, 0, QTableWidgetItem(str(r.record_id)))
             self.table_audit.setItem(idx, 1, QTableWidgetItem(r.timestamp))
             self.table_audit.setItem(idx, 2, QTableWidgetItem(r.username))
             self.table_audit.setItem(idx, 3, QTableWidgetItem(r.client_ip))
-            self.table_audit.setItem(idx, 4, QTableWidgetItem(r.operation))
+            self.table_audit.setItem(idx, 4, QTableWidgetItem(r.operation_type))
 
             item_risk = QTableWidgetItem(f"{r.risk_score}/100")
             if r.risk_score >= 70:
                 item_risk.setBackground(QColor("#781c24"))
-                item_risk.setForeground(QColor("#ffffff"))
             elif r.risk_score >= 40:
                 item_risk.setBackground(QColor("#664d03"))
-                item_risk.setForeground(QColor("#ffffff"))
             else:
                 item_risk.setBackground(QColor("#0f5132"))
-                item_risk.setForeground(QColor("#ffffff"))
+            item_risk.setForeground(QColor("#ffffff"))
             self.table_audit.setItem(idx, 5, item_risk)
 
-            status_str = "🛑 ЗАБЛОКИРОВАН" if r.is_blocked else "✅ Разрешен"
-            self.table_audit.setItem(idx, 6, QTableWidgetItem(status_str))
-            self.table_audit.setItem(idx, 7, QTableWidgetItem(r.query_text))
+            status = "🛑 ЗАБЛОКИРОВАН" if r.is_blocked else "✅ Разрешен"
+            self.table_audit.setItem(idx, 6, QTableWidgetItem(status))
+
+            if r.query_text:
+                display = r.query_text
+            elif r.table_name:
+                display = f"{r.operation_type} {r.table_name} (id={r.record_id_ref})"
+            else:
+                display = r.operation_type
+            self.table_audit.setItem(idx, 7, QTableWidgetItem(display))
 
     def update_dashboard_metrics(self):
         total = len(self.audit.records)
@@ -533,13 +551,15 @@ class MainWindow(QMainWindow):
             self.card_integrity.update_value("✅")
             QMessageBox.information(
                 self, "Проверка целостности",
-                "УСПЕШНО!\nВсе записи журнала аудита проверены с использованием имитовставки HMAC-SHA256.\nПризнаков модификации, подмены или удаления не обнаружено."
+                "УСПЕШНО!\nЦепочка хешей, HMAC и checkpoint проверены. "
+                "Признаков подделки, удаления или переписывания не обнаружено."
             )
         else:
-            self.card_integrity.update_value ("❌")
+            self.card_integrity.update_value("❌")
             QMessageBox.critical(
                 self, "НАРУШЕНИЕ ЦЕЛОСТНОСТИ!",
-                f"Обнаружена подделка или модификация записей журнала аудита! Поврежденные ID: {corrupted}"
+                f"Обнаружена подделка, удаление или переписывание записей! "
+                f"Повреждённые ID: {corrupted}"
             )
 
     def export_audit_json(self):
@@ -590,49 +610,17 @@ class MainWindow(QMainWindow):
                 self.table_teachers.setItem(r_idx, c_idx, QTableWidgetItem(cell_str))
         self.table_teachers.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
-    def simulate_tampering(self):
-        if not self.audit.records:
-            QMessageBox.warning(self, "Нет записей", "Сначала выполните хотя бы один запрос.")
-            return
-
-        target = self.audit.records[-1]
-
-        # Изменение записи аудита
-        target.query_text = "SELECT * FROM tampered_data;"
-        try:
-            ph = "%s" if self.db.mode.startswith("PostgreSQL") else "?"
-            cursor = self.db.conn.cursor()
-            cursor.execute(
-                f"UPDATE audit_logs SET query_text = {ph} WHERE id = {ph}",
-                ("SELECT * FROM tampered_data;", target.record_id)
-            )
-            self.db.conn.commit()
-        except Exception:
-            pass
-
-        QMessageBox.information(self, "Симуляция",
-                                "Запись аудита изменена. Нажмите «Проверить целостность», чтобы увидеть обнаружение.")
-
-    def repair_audit_integrity(self):
-        """Пересчитывает HMAC для всех записей и обновляет БД"""
+    def export_checkpoint(self):
         if not self.audit.records:
             QMessageBox.warning(self, "Нет записей", "Журнал аудита пуст.")
             return
+        path = self.audit.export_checkpoint()
+        QMessageBox.information(self, "Checkpoint сохранён", f"Файл: {path}")
 
-        # Есть ли что восстанавливать
-        corrupted = self.audit.verify_all_records()
-        if not corrupted:
-            QMessageBox.information(
-                self, "Восстановление не требуется",
-                "Все записи журнала аудита уже целостны."
-            )
-            return
-
-        repaired = self.audit.repair_integrity()
-        QMessageBox.information(
-            self, "Целостность восстановлена",
-            f"Пересчитаны HMAC для {repaired} записей.\n"
-            f"Повреждённые ID были: {corrupted}.\n"
-            f"Теперь проверка целостности должна пройти успешно."
-        )
-        self.load_audit_table()
+    def closeEvent(self, event):
+        try:
+            if self.audit.records:
+                self.audit.export_checkpoint()
+        except Exception:
+            pass
+        super().closeEvent(event)

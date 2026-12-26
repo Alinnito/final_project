@@ -21,11 +21,6 @@ class CryptoEngine:
                 "DBSEC_ENCRYPTION_KEY не задан. "
                 "Установите переменную окружения перед запуском."
             )
-        if not self.config.audit_hmac_secret:
-            raise ValueError(
-                "DBSEC_AUDIT_HMAC_SECRET не задан. "
-                "Установите переменную окружения перед запуском."
-            )
 
         try:
             self.fernet = Fernet(self.config.encryption_key)
@@ -33,8 +28,6 @@ class CryptoEngine:
             raise ValueError(
                 f"DBSEC_ENCRYPTION_KEY имеет неверный формат (нужен base64-ключ Fernet): {e}"
             )
-
-        self.hmac_secret = self.config.audit_hmac_secret
 
     def encrypt_field(self, plaintext: str) -> str:
         """Симметричное шифрование строки. Возвращает base64-токен"""
@@ -52,20 +45,6 @@ class CryptoEngine:
             return decrypted_bytes.decode("utf-8")
         except Exception:
             return "[DECRYPTION_ERROR: INVALID_KEY_OR_DATA]"
-
-    def compute_hmac(self, data_string: str) -> str:
-        """Вычисляет HMAC-SHA256 от строки данных с секретным ключом аудита"""
-        signature = hmac.new(
-            self.hmac_secret,
-            data_string.encode("utf-8"),
-            hashlib.sha256
-        ).hexdigest()
-        return signature
-
-    def verify_hmac(self, data_string: str, expected_hmac: str) -> bool:
-        """Проверяет целостность записи журнала аудита"""
-        actual_hmac = self.compute_hmac(data_string)
-        return hmac.compare_digest(actual_hmac, expected_hmac)
 
     # Алгоритмы динамического маскирования персональных данных
 
