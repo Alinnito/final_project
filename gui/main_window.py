@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QHeaderView, QMessageBox, QGroupBox, QSplitter,
     QFileDialog, QDialog, QFormLayout, QStackedWidget
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 
 from core.crypto_engine import CryptoEngine
@@ -117,8 +117,11 @@ QGroupBox::title {
 }
 """
 class MainWindow(QMainWindow):
+    closed_signal = Signal()
+
     def __init__(self, rbac=None, current_user=None, db_connector=None):
         super().__init__()
+        self.logout_requested = False
         self.setWindowTitle("DBSecGuard — Комплексная система защиты баз данных PostgreSQL")
         self.resize(1150, 750)
         self.setStyleSheet(DARK_STYLE)
@@ -316,6 +319,11 @@ class MainWindow(QMainWindow):
         btn_back.clicked.connect(lambda: self.stack.setCurrentIndex(0))
         layout.addWidget(btn_back)
 
+        btn_logout = QPushButton("🚪 Выйти из учётной записи")
+        btn_logout.setStyleSheet("background-color: #e63946;")
+        btn_logout.clicked.connect(self.logout)
+        layout.addWidget(btn_logout)
+
         layout.addStretch()
         return page
 
@@ -456,6 +464,32 @@ class MainWindow(QMainWindow):
         btn_save.clicked.connect(change_password)
         btn_cancel.clicked.connect(dlg.reject)
         dlg.exec()
+
+    def logout(self):
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Question)
+        msg.setWindowTitle("Выход из учётной записи")
+        msg.setText(
+            "Выйти из учётной записи?\n\n"
+            "Текущая сессия будет закрыта, потребуется повторный вход."
+        )
+        btn_yes = msg.addButton("Да, выйти", QMessageBox.YesRole)
+        btn_no = msg.addButton("Нет, остаться", QMessageBox.NoRole)
+        msg.setDefaultButton(btn_no)
+        msg.exec()
+
+        if msg.clickedButton() != btn_yes:
+            return
+
+        self.logout_requested = True
+
+        try:
+            self.db.close()
+        except Exception:
+            pass
+        self.db.is_connected = False
+
+        self.close()
 
     def setup_dash_tab(self):
         layout = QVBoxLayout(self.tab_dash)
@@ -989,3 +1023,4 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         super().closeEvent(event)
+        self.closed_signal.emit()
