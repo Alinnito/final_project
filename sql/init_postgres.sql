@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS positions (
     description TEXT
 );
 
--- Сотрудники
+-- Преподаватели
 CREATE TABLE IF NOT EXISTS teachers (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(128) NOT NULL,
@@ -49,6 +49,21 @@ CREATE TABLE IF NOT EXISTS students (
     email VARCHAR(64) NOT NULL,
     scholarship_encrypted TEXT NOT NULL,
     department_id INT REFERENCES departments(id)
+);
+
+-- Сотрудники (администраторы, офицеры ИБ)
+CREATE TABLE IF NOT EXISTS staff (
+    id SERIAL PRIMARY KEY,
+    full_name VARCHAR(128) NOT NULL,
+    position_id INT REFERENCES positions(id),
+    department_id INT REFERENCES departments(id),
+    phone VARCHAR(32),
+    email VARCHAR(64),
+    hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    dismissal_date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_staff_dismissal_after_hire
+        CHECK (dismissal_date IS NULL OR dismissal_date >= hire_date)
 );
 
 -- Справочник дисциплин
@@ -97,6 +112,7 @@ CREATE TABLE IF NOT EXISTS users (
     role_id INT NOT NULL REFERENCES roles(id),
     teacher_id INT REFERENCES teachers(id),
     student_id INT REFERENCES students(id),
+    staff_id INT REFERENCES staff(id),
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -166,8 +182,9 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO positions (id, title, description) VALUES
     (1, 'Профессор', 'Высшая должность'),
-    (2, 'Доцент', 'Средняя должность'),
-    (3, 'Старший преподаватель', 'Базовая должность')
+    (2, 'Преподаватель', 'Базовая должность'),
+    (3, 'Администратор БД', 'Администрирование СУБД'),
+    (4, 'Офицер информационной безопасности', 'Обеспечение ИБ')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO classrooms (id, number, building, capacity) VALUES

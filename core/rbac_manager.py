@@ -86,13 +86,14 @@ ROLE_PERMISSIONS = {
 
 class UserSession:
     def __init__(self, username, role, ip_address, department_id=1,
-                 teacher_id=None, student_id=None):
+                 teacher_id=None, student_id=None, staff_id=None):
         self.username = username
         self.role = role
         self.ip_address = ip_address
         self.department_id = department_id
         self.teacher_id = teacher_id
         self.student_id = student_id
+        self.staff_id = staff_id
 
     def has_permission(self, perm: Permission) -> bool:
         allowed = ROLE_PERMISSIONS.get(self.role, set())
@@ -105,12 +106,13 @@ class RBACManager:
     def __init__(self):
         self.active_sessions: Dict[str, UserSession] = {}
 
-    def create_session(self, username, role_str, ip, dept_id=1, teacher_id=None, student_id=None) -> UserSession:
+    def create_session(self, username, role_str, ip, dept_id=1,
+                       teacher_id=None, student_id=None, staff_id=None) -> UserSession:
         try:
             role = Role(role_str.lower())
         except ValueError:
             raise ValueError(f"Неизвестная роль: {role_str}")
-        session = UserSession(username, role, ip, dept_id, teacher_id, student_id)
+        session = UserSession(username, role, ip, dept_id, teacher_id, student_id, staff_id)
         self.active_sessions[username] = session
         return session
 

@@ -88,6 +88,52 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Смена только своего пароля
+CREATE OR REPLACE FUNCTION update_own_password(p_new_hash TEXT)
+RETURNS BOOLEAN
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_username TEXT;
+    v_count INT;
+BEGIN
+    v_username := current_setting('app.current_username', true);
+    IF v_username IS NULL OR v_username = '' THEN
+        RAISE EXCEPTION 'app.current_username не установлен';
+    END IF;
+
+    UPDATE users SET password_hash = p_new_hash WHERE username = v_username;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count > 0;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Сброс паролей другим для админа
+CREATE OR REPLACE FUNCTION update_any_password(p_username TEXT, p_new_hash TEXT)
+RETURNS BOOLEAN
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_count INT;
+BEGIN
+    UPDATE users SET password_hash = p_new_hash WHERE username = p_username;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count > 0;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION get_own_password_hash()
+RETURNS TEXT
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT password_hash FROM users
+    WHERE username = current_setting('app.current_username', true)
+      AND is_active = TRUE;
+$$ LANGUAGE sql;
+
 -- Аудит-триггеры
 DROP TRIGGER IF EXISTS trg_teachers_audit ON teachers;
 CREATE TRIGGER trg_teachers_audit
@@ -138,6 +184,10 @@ DROP TRIGGER IF EXISTS trg_lessons_audit ON lessons;
 CREATE TRIGGER trg_lessons_audit AFTER INSERT OR UPDATE OR DELETE ON lessons
 FOR EACH ROW EXECUTE FUNCTION audit_data_change();
 
+DROP TRIGGER IF EXISTS trg_staff_audit ON staff;
+CREATE TRIGGER trg_staff_audit AFTER INSERT OR UPDATE OR DELETE ON staff
+FOR EACH ROW EXECUTE FUNCTION audit_data_change();
+
 
 -- Триггеры запрета обновления id
 DROP TRIGGER IF EXISTS trg_teachers_prevent_id ON teachers;
@@ -182,4 +232,8 @@ FOR EACH ROW EXECUTE FUNCTION prevent_id_change();
 
 DROP TRIGGER IF EXISTS trg_lessons_prevent_id ON lessons;
 CREATE TRIGGER trg_lessons_prevent_id BEFORE UPDATE ON lessons
+FOR EACH ROW EXECUTE FUNCTION prevent_id_change();
+
+DROP TRIGGER IF EXISTS trg_staff_prevent_id ON staff;
+CREATE TRIGGER trg_staff_prevent_id BEFORE UPDATE ON staff
 FOR EACH ROW EXECUTE FUNCTION prevent_id_change();
