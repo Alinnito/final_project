@@ -84,10 +84,6 @@ class AuditLogger:
                 if rec.record_id >= self._counter:
                     self._counter = rec.record_id + 1
         except Exception:
-            try:
-                self.db.conn.rollback()
-            except Exception:
-                pass
             return
 
     def log_event(self, username: str, client_ip: str, query: str,
@@ -95,6 +91,7 @@ class AuditLogger:
         """Регистрирует событие доступа к БД"""
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         op = "SELECT"
+        query = query or "" # защита от None
         q_upper = query.strip().upper()
         for candidate in ["SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE", "TRUNCATE"]:
             if q_upper.startswith(candidate):
@@ -146,6 +143,18 @@ class AuditLogger:
         )
         self.records.append(record)
         self._counter = record_id + 1
+
+        # Сохранять Checkpoint каждые 10 событий
+        self._events_since_checkpoint += 1
+        if self._events_since_checkpoint >= 10:
+            try:
+                if self.export_checkpoint_safe():
+                    self._events_since_checkpoint = 0
+                else:
+                    self._events_since_checkpoint = 10
+            except Exception:
+                pass
+
         return record
 
     def reload(self):
@@ -156,6 +165,8 @@ class AuditLogger:
 
     def verify_all_records(self) -> List[int]:
         """Проверяет целостность всех записей в журнале аудита. Возвращает список поврежденных ID"""
+        if not self.db or not self.db.conn:
+            return []
         corrupted_ids = []
         prev_hash = "GENESIS"
         cursor = self.db.conn.cursor()
@@ -198,6 +209,15 @@ class AuditLogger:
         )
         return str(CHECKPOINT_PATH)
 
+    def export_checkpoint_safe(self) -> str:
+        """Экспортирует checkpoint только если проверка целостности прошла"""
+        if not self.records:
+            return ""
+        corrupted = self.verify_all_records()
+        if corrupted:
+            return ""
+        return self.export_checkpoint()
+
     def _verify_checkpoint(self) -> Optional[int]:
         """Проверяет checkpoint. Возвращает ID повреждённой записи или None."""
         if not CHECKPOINT_PATH.exists():
@@ -226,3 +246,83 @@ class AuditLogger:
     def export_json(self) -> str:
         """Экспорт журнала аудита в формат JSON"""
         return json.dumps([asdict(r) for r in self.records], ensure_ascii=False, indent=2)
+
+    def import_from_json(self, json_data: str) -> int:
+        """
+        Восстанавливает audit_logs из JSON (полная замена таблицы)
+        Возвращает количество вставленных записей
+        """
+        try:
+            records_data = json.loads(json_data)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"Некорректный JSON: {e}") from e
+
+        if not isinstance(records_data, list) or not records_data:
+            raise RuntimeError("Ожидается непустой JSON-массив записей")
+
+        required = {"record_id", "timestamp", "username", "client_ip",
+                    "operation_type", "risk_score", "is_blocked",
+                    "prev_hash", "integrity_hmac"}
+        for i, r in enumerate(records_data):
+            missing = required - set(r.keys())
+            if missing:
+                raise RuntimeError(f"Запись #{i}: отсутствуют поля {missing}")
+
+        if not self.db or not self.db.conn:
+            raise RuntimeError("Нет подключения к БД")
+
+        cursor = self.db.conn.cursor()
+        try:
+            # Полная замена таблицы
+            cursor.execute("TRUNCATE TABLE audit_logs")
+
+            # Вставляем по возрастанию id — чтобы prev_hash ссылался на уже вставленную запись
+            records_sorted = sorted(records_data, key=lambda x: x["record_id"])
+            for r in records_sorted:
+                cursor.execute(
+                    "INSERT INTO audit_logs "
+                    "(id, event_time, username, client_ip, operation_type, "
+                    "query_text, table_name, record_id, old_data, new_data, risk_score, "
+                    "is_blocked, incident_type, prev_hash, integrity_hmac) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        r["record_id"],
+                        r["timestamp"],
+                        r["username"],
+                        r["client_ip"],
+                        r["operation_type"],
+                        r.get("query_text"),
+                        r.get("table_name"),
+                        r.get("record_id_ref"),
+                        r.get("old_data"),
+                        r.get("new_data"),
+                        r["risk_score"],
+                        r["is_blocked"],
+                        r.get("incident_type"),
+                        r["prev_hash"],
+                        r["integrity_hmac"],
+                    )
+                )
+
+            # Синхронизировать sequence
+            cursor.execute(
+                "SELECT setval('audit_logs_id_seq', "
+                "(SELECT COALESCE(MAX(id), 1) FROM audit_logs))"
+            )
+            self.db.conn.commit()
+        except Exception as e:
+            self.db.conn.rollback()
+            raise RuntimeError(f"Ошибка импорта журнала: {e}") from e
+
+        # Перезагрузить в память
+        self.records.clear()
+        self._counter = 1
+        self._load_from_db()
+
+        if self.records:
+            try:
+                self.export_checkpoint()
+            except Exception:
+                pass
+
+        return len(records_sorted)

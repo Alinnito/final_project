@@ -13,6 +13,7 @@ class Permission(Enum):
     CONFIGURE_SECURITY = "configure_security"
     VIEW_AUDIT_LOGS = "view_audit_logs"
     EXPORT_INCIDENTS = "export_incidents"
+    IMPORT_AUDIT_LOGS = "import_audit_logs"
 
 class Role(Enum):
     ADMIN = "admin"
@@ -29,6 +30,7 @@ ROLE_PERMISSIONS = {
         Permission.CONFIGURE_SECURITY,
         Permission.VIEW_AUDIT_LOGS,
         Permission.EXPORT_INCIDENTS,
+        Permission.IMPORT_AUDIT_LOGS,
     },
     Role.SECURITY_OFFICER: {
         Permission.READ_PUBLIC,

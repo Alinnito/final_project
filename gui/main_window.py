@@ -136,13 +136,21 @@ class MainWindow(QMainWindow):
             load_history=can_view_audit
         )
 
+        self.init_ui()
+
         # Checkpoint при запуске
         if can_view_audit and self.audit.records:
             corrupted = self.audit.verify_all_records()
-            if not corrupted:
+            if corrupted:
+                self.card_integrity.update_value("❌")
+                QMessageBox.warning(
+                    self, "Нарушение целостности аудита",
+                    f"При запуске обнаружены повреждённые записи: {corrupted}\n\n"
+                    f"Проверьте журнал аудита. Checkpoint не обновлён."
+                )
+            else:
                 self.audit.export_checkpoint()
 
-        self.init_ui()
         self.update_dashboard_metrics()
         self.load_audit_table()
 
@@ -242,10 +250,6 @@ class MainWindow(QMainWindow):
         btn_verify.clicked.connect(self.verify_audit_integrity)
         act_layout.addWidget(btn_verify)
 
-        btn_export = QPushButton("💾 Экспорт отчета об инцидентах (JSON)")
-        btn_export.clicked.connect(self.export_audit_json)
-        act_layout.addWidget(btn_export)
-
         btn_checkpoint = QPushButton("📌 Экспортировать checkpoint")
         btn_checkpoint.clicked.connect(self.export_checkpoint)
         act_layout.addWidget(btn_checkpoint)
@@ -340,6 +344,14 @@ class MainWindow(QMainWindow):
         btn_verify = QPushButton("Проверить целостность (HMAC)")
         btn_verify.clicked.connect(self.verify_audit_integrity)
         filter_bar.addWidget(btn_verify)
+
+        btn_export_journal = QPushButton("💾 Экспорт журнала (JSON)")
+        btn_export_journal.clicked.connect(self.export_audit_json)
+        filter_bar.addWidget(btn_export_journal)
+
+        btn_import_journal = QPushButton("📁 Импорт журнала (JSON)")
+        btn_import_journal.clicked.connect(self.import_audit_json)
+        filter_bar.addWidget(btn_import_journal)
 
         layout.addLayout(filter_bar)
 
@@ -546,6 +558,7 @@ class MainWindow(QMainWindow):
         self.card_incidents.update_value(str(incidents))
 
     def verify_audit_integrity(self):
+        self.audit.reload()
         corrupted = self.audit.verify_all_records()
         if not corrupted:
             self.card_integrity.update_value("✅")
@@ -563,16 +576,80 @@ class MainWindow(QMainWindow):
             )
 
     def export_audit_json(self):
+        if not self.current_user.has_permission(Permission.EXPORT_INCIDENTS):
+            QMessageBox.warning(self, "Доступ запрещён", "Нет прав на экспорт журнала.")
+            return
+        try:
+            self.audit.reload()
+        except Exception:
+            pass
         json_data = self.audit.export_json()
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Сохранить отчет об инцидентах",
-            "security_audit_report.json",
+            "Сохранить журнал аудита",
+            "audit_logs_backup.json",
             "JSON Files (*.json)")
-        if path:
+        if not path:
+            return
+        try:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(json_data)
-            QMessageBox.information(self, "Экспорт завершен", f"Отчет успешно сохранен в файл:\n{path}")
+            QMessageBox.information(
+                self, "Экспорт завершён",
+                f"Журнал сохранён:\n{path}\n\nЗаписей: {len(self.audit.records)}"
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "Ошибка", f"Не удалось сохранить:\n{e}")
+
+    def import_audit_json(self):
+        if not self.current_user.has_permission(Permission.IMPORT_AUDIT_LOGS):
+            QMessageBox.warning(
+                self, "Доступ запрещён",
+                "Импорт журнала недоступен"
+            )
+            return
+
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выберите файл для импорта журнала",
+            "",
+            "JSON Files (*.json)")
+        if not path:
+            return
+
+        # Подтверждение
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Question)
+        msg.setWindowTitle("Подтверждение импорта")
+        msg.setText(
+            "Импорт ПОЛНОСТЬЮ ЗАМЕНИТ текущий журнал аудита.\n"
+            "Текущие записи будут удалены.\n\nПродолжить?"
+        )
+        btn_yes = msg.addButton("Да, продолжить", QMessageBox.YesRole)
+        btn_no = msg.addButton("Отмена", QMessageBox.NoRole)
+        msg.setDefaultButton(btn_no)
+        msg.exec()
+
+        if msg.clickedButton() != btn_yes:
+            return
+
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                json_data = f.read()
+            count = self.audit.import_from_json(json_data)
+            QMessageBox.information(
+                self, "Импорт завершён",
+                f"Восстановлено записей: {count}\n"
+                f"Запускается проверка целостности..."
+            )
+            self.load_audit_table()
+            self.update_dashboard_metrics()
+            self.verify_audit_integrity()
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Ошибка импорта",
+                f"Не удалось импортировать журнал:\n{e}"
+            )
 
     def test_masking_fields(self):
         phone = self.input_phone.text()
@@ -614,13 +691,22 @@ class MainWindow(QMainWindow):
         if not self.audit.records:
             QMessageBox.warning(self, "Нет записей", "Журнал аудита пуст.")
             return
+        self.audit.reload()
+        corrupted = self.audit.verify_all_records()
+        if corrupted:
+            QMessageBox.critical(
+                self, "Нарушение целостности",
+                f"Checkpoint НЕ экспортирован — обнаружены повреждения: {corrupted}\n\n"
+                f"Сначала устраните проблему (восстановите из бэкапа)."
+            )
+            return
         path = self.audit.export_checkpoint()
         QMessageBox.information(self, "Checkpoint сохранён", f"Файл: {path}")
 
     def closeEvent(self, event):
         try:
             if self.audit.records:
-                self.audit.export_checkpoint()
+                self.audit.export_checkpoint_safe()
         except Exception:
             pass
         super().closeEvent(event)
