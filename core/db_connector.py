@@ -160,6 +160,23 @@ class DBConnector:
             self.conn.rollback()
             raise
 
+    def execute_transaction(self, queries_with_params):
+        """Выполняет список (query, params) в одной транзакции. Возвращает результаты"""
+        cursor = self.conn.cursor()
+        results = []
+        try:
+            for query, params in queries_with_params:
+                cursor.execute(query, params)
+                if cursor.description:
+                    results.append(cursor.fetchall())
+                else:
+                    results.append(None)
+            self.conn.commit()
+            return results
+        except Exception:
+            self.conn.rollback()
+            raise
+
     def close(self):
         if self.conn:
             self.conn.close()
