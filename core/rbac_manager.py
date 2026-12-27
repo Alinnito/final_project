@@ -14,6 +14,18 @@ class Permission(Enum):
     VIEW_AUDIT_LOGS = "view_audit_logs"
     EXPORT_INCIDENTS = "export_incidents"
     IMPORT_AUDIT_LOGS = "import_audit_logs"
+    IMPORT_DATA = "import_data"
+
+    # Просмотр форм
+    VIEW_DASHBOARD = "view_dashboard"
+    VIEW_INSPECTOR = "view_inspector"
+    VIEW_MASKING = "view_masking"
+    MANAGE_USERS = "manage_users"
+    VIEW_SETTINGS = "view_settings"
+    VIEW_STUDENTS = "view_students"
+    VIEW_LESSONS = "view_lessons"
+    VIEW_GRADES = "view_grades"
+    VIEW_HELP = "view_help"
 
 class Role(Enum):
     ADMIN = "admin"
@@ -31,19 +43,44 @@ ROLE_PERMISSIONS = {
         Permission.VIEW_AUDIT_LOGS,
         Permission.EXPORT_INCIDENTS,
         Permission.IMPORT_AUDIT_LOGS,
+        Permission.IMPORT_DATA,
+        Permission.VIEW_DASHBOARD,
+        Permission.VIEW_INSPECTOR,
+        Permission.VIEW_MASKING,
+        Permission.MANAGE_USERS,
+        Permission.VIEW_SETTINGS,
+        Permission.VIEW_STUDENTS,
+        Permission.VIEW_LESSONS,
+        Permission.VIEW_GRADES,
+        Permission.VIEW_HELP,
     },
     Role.SECURITY_OFFICER: {
         Permission.READ_PUBLIC,
         Permission.CONFIGURE_SECURITY,
         Permission.VIEW_AUDIT_LOGS,
         Permission.EXPORT_INCIDENTS,
+        Permission.VIEW_DASHBOARD,
+        Permission.VIEW_INSPECTOR,
+        Permission.VIEW_MASKING,
+        Permission.VIEW_SETTINGS,
+        Permission.VIEW_HELP,
     },
     Role.TEACHER: {
         Permission.READ_PUBLIC,
         Permission.WRITE_DATA,
+        Permission.IMPORT_DATA,
+        Permission.VIEW_SETTINGS,
+        Permission.VIEW_STUDENTS,
+        Permission.VIEW_LESSONS,
+        Permission.VIEW_GRADES,
+        Permission.VIEW_HELP
     },
     Role.STUDENT: {
         Permission.READ_PUBLIC,
+        Permission.VIEW_SETTINGS,
+        Permission.VIEW_LESSONS,
+        Permission.VIEW_GRADES,
+        Permission.VIEW_HELP,
     },
 }
 

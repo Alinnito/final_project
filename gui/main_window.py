@@ -138,7 +138,7 @@ class MainWindow(QMainWindow):
 
         self.init_ui()
 
-        # Checkpoint при запуске
+        # Проверка целостности и Checkpoint при запуске
         if can_view_audit and self.audit.records:
             corrupted = self.audit.verify_all_records()
             if corrupted:
@@ -170,7 +170,8 @@ class MainWindow(QMainWindow):
         top_bar.addStretch()
 
         self.lbl_status = QLabel(f"СУБД: {self.db.mode}")
-        self.lbl_status.setStyleSheet("color: #a0aec0; font-size: 12px; background: #252a33; padding: 4px 10px; border-radius: 4px;")
+        self.lbl_status.setStyleSheet("color: #a0aec0; font-size: 12px; background: #252a33;"
+                                      " padding: 4px 10px; border-radius: 4px;")
         top_bar.addWidget(self.lbl_status)
 
         lbl_user = QLabel("Пользователь:")
@@ -187,32 +188,60 @@ class MainWindow(QMainWindow):
 
         main_layout.addLayout(top_bar)
 
-        # Вкладки
+        # Вкладки: создать только разрешенные
         self.tabs = QTabWidget()
         main_layout.addWidget(self.tabs)
+        u = self.current_user
 
-        self.tab_dash = QWidget()
-        self.tab_inspector = QWidget()
-        self.tab_audit = QWidget()
-        self.tab_masking = QWidget()
+        if u.has_permission(Permission.VIEW_DASHBOARD):
+            self.tab_dash = QWidget()
+            self.tabs.addTab(self.tab_dash, "📊 Дашборд безопасности")
+            self.setup_dash_tab()
 
-        self.tabs.addTab(self.tab_dash, "📊 Дашборд безопасности")
-        self.tabs.addTab(self.tab_inspector, "🔍 Инспектор запросов и WAF")
-        self.tabs.addTab(self.tab_audit, "📋 Журнал аудита и инциденты")
-        self.tabs.addTab(self.tab_masking, "🔒 Маскирование и шифрование")
+        if u.has_permission(Permission.VIEW_INSPECTOR):
+            self.tab_inspector = QWidget()
+            self.tabs.addTab(self.tab_inspector, "🔍 Инспектор запросов и WAF")
+            self.setup_inspector_tab()
 
-        self.setup_dash_tab()
-        self.setup_inspector_tab()
-        self.setup_audit_tab()
-        self.setup_masking_tab()
+        if u.has_permission(Permission.VIEW_AUDIT_LOGS):
+            self.tab_audit = QWidget()
+            self.tabs.addTab(self.tab_audit, "📋 Журнал аудита и инциденты")
+            self.setup_audit_tab()
 
-        if not self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS):
-            # Находим индекс вкладки аудита и скрываем её
-            for i in range(self.tabs.count()):
-                if self.tabs.tabText(i).startswith("📋"):
-                    self.tabs.setTabVisible(i, False)
-                    break
+        if u.has_permission(Permission.VIEW_MASKING):
+            self.tab_masking = QWidget()
+            self.tabs.addTab(self.tab_masking, "🔒 Маскирование и шифрование")
+            self.setup_masking_tab()
 
+        if u.has_permission(Permission.MANAGE_USERS):
+            self.tab_users = QWidget()
+            self.tabs.addTab(self.tab_users, "👥 Пользователи")
+            # self.setup_users_tab()
+
+        if u.has_permission(Permission.VIEW_STUDENTS):
+            self.tab_students = QWidget()
+            self.tabs.addTab(self.tab_students, "🎓 Мои студенты")
+            # self.setup_students_tab()
+
+        if u.has_permission(Permission.VIEW_GRADES):
+            self.tab_grades = QWidget()
+            self.tabs.addTab(self.tab_grades, "📝 Оценки и посещаемость")
+            # self.setup_grades_tab()
+
+        if u.has_permission(Permission.VIEW_LESSONS):
+            self.tab_lessons = QWidget()
+            self.tabs.addTab(self.tab_lessons, "📅 Моё расписание")
+            # self.setup_lessons_tab()
+
+        if u.has_permission(Permission.VIEW_SETTINGS):
+            self.tab_settings = QWidget()
+            self.tabs.addTab(self.tab_settings, "⚙️ Настройки")
+            # self.setup_settings_tab()
+
+        if u.has_permission(Permission.VIEW_HELP):
+            self.tab_help = QWidget()
+            self.tabs.addTab(self.tab_help, "❓ Справка по системе")
+            # self.setup_help_tab()
 
     def setup_dash_tab(self):
         layout = QVBoxLayout(self.tab_dash)
@@ -520,6 +549,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Ошибка выполнения SQL", f"Ошибка СУБД: {str(e)}")
 
     def load_audit_table(self, only_incidents=False):
+        if not hasattr(self, "table_audit"):
+            return
+
         self.audit.reload()
         records = self.audit.get_incidents() if only_incidents else self.audit.records
         self.table_audit.setRowCount(len(records))
@@ -552,6 +584,9 @@ class MainWindow(QMainWindow):
             self.table_audit.setItem(idx, 7, QTableWidgetItem(display))
 
     def update_dashboard_metrics(self):
+        if not hasattr(self, "card_total"):
+            return
+
         total = len(self.audit.records)
         incidents = len(self.audit.get_incidents())
         self.card_total.update_value(str(total))
