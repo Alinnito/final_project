@@ -1,3 +1,12 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Таблица секретов
+CREATE TABLE IF NOT EXISTS security_secrets (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+REVOKE ALL ON security_secrets FROM PUBLIC;
+
 -- Подразделения
 CREATE TABLE IF NOT EXISTS departments (
     id SERIAL PRIMARY KEY,
@@ -92,20 +101,6 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Аудит логов
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id SERIAL PRIMARY KEY,
-    event_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    username VARCHAR(64) NOT NULL,
-    client_ip VARCHAR(45) NOT NULL,
-    query_text TEXT NOT NULL,
-    operation_type VARCHAR(16) NOT NULL,
-    risk_score INT DEFAULT 0,
-    is_blocked BOOLEAN DEFAULT FALSE,
-    incident_type VARCHAR(64),
-    integrity_hmac VARCHAR(64) NOT NULL
-);
-
 -- Оценки
 CREATE TABLE IF NOT EXISTS grades (
     id SERIAL PRIMARY KEY,
@@ -126,6 +121,27 @@ CREATE TABLE IF NOT EXISTS attendance (
     status VARCHAR(16) NOT NULL CHECK (status IN ('Присутствовал', 'Отсутствовал', 'Опоздал', 'Нет по уважительной причине')),
     note TEXT,
     UNIQUE (student_id, lesson_id)
+);
+
+-- Журнал аудит
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    event_time TIMESTAMPTZ NOT NULL DEFAULT now(),
+    username VARCHAR(64) NOT NULL,
+    client_ip VARCHAR(45) NOT NULL,
+    operation_type VARCHAR(16) NOT NULL CHECK (operation_type IN (
+        'SELECT','INSERT','UPDATE','DELETE','DROP','ALTER','CREATE','TRUNCATE'
+    )),
+    query_text TEXT,
+    table_name TEXT,
+    record_id INT,
+    old_data JSONB,
+    new_data JSONB,
+    risk_score INT DEFAULT 0,
+    is_blocked BOOLEAN DEFAULT FALSE,
+    incident_type VARCHAR(64),
+    prev_hash VARCHAR(64) NOT NULL,
+    integrity_hmac VARCHAR(64) NOT NULL
 );
 
 INSERT INTO subjects (id, name, code, description) VALUES

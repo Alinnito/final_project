@@ -14,7 +14,6 @@ SECRETS_PATH = BASE_DIR / "secrets.env"
 def main():
     lines = [
         f"DBSEC_ENCRYPTION_KEY={Fernet.generate_key().decode()}",
-        f"DBSEC_AUDIT_HMAC_SECRET={secrets.token_urlsafe(48)}",
         f"DB_ADMIN_PASSWORD={secrets.token_urlsafe(32)}",
         f"DB_SECURITY_OFFICER_PASSWORD={secrets.token_urlsafe(32)}",
         f"DB_TEACHER_PASSWORD={secrets.token_urlsafe(32)}",

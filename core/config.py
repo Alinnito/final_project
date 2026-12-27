@@ -29,16 +29,13 @@ class SecurityConfig:
     encryption_key: bytes = field(
         default_factory=lambda: os.getenv("DBSEC_ENCRYPTION_KEY", "").encode("utf-8")
     )
-    # Соль для хеширования записей журнала аудита
-    audit_hmac_secret: bytes = field(
-        default_factory=lambda: os.getenv("DBSEC_AUDIT_HMAC_SECRET", "").encode("utf-8")
-    )
+
     # Пороговые значения риска (от 0 до 100)
     risk_threshold_low: int = 25
     risk_threshold_medium: int = 50
     risk_threshold_high: int = 75
     # Автоматическая блокировка запроса при риске выше:
-    auto_block_threshold: int = 70
+    auto_block_threshold: int = 75
 
 SQLI_SIGNATURES: List[Dict] = [
     {

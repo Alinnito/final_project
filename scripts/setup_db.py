@@ -46,6 +46,15 @@ def execute_sql_script(cur, sql_path: Path):
             cur.execute(stmt)
 
 
+def execute_sql_file(cur, sql_path: Path):
+    """Выполняет SQL-файл целиком (без разбиения по ';')."""
+    if not sql_path.exists():
+        print(f"  Файл {sql_path} не найден — пропускаем")
+        return
+    sql_text = sql_path.read_text(encoding="utf-8")
+    cur.execute(sql_text)
+
+
 def main():
     cfg = DatabaseConfig()
 
@@ -69,6 +78,16 @@ def main():
 
     # Таблицы
     execute_sql_script(cur, BASE_DIR / "sql" / "init_postgres.sql")
+
+    # Сгенерировать ключ HMAC
+    cur.execute(
+        "INSERT INTO security_secrets (name, value) "
+        "VALUES ('audit_hmac_secret', encode(gen_random_bytes(32), 'hex')) "
+        "ON CONFLICT (name) DO NOTHING"
+    )
+
+    # Триггеры
+    execute_sql_file(cur, BASE_DIR / "sql" / "triggers.sql")
 
     # Роли
     for role, pwd in role_passwords.items():
@@ -109,6 +128,9 @@ def main():
         GRANT INSERT ON audit_logs TO db_student;
         GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_student;
         GRANT SELECT ON grades, attendance TO db_student;
+        
+        GRANT EXECUTE ON FUNCTION compute_audit_hmac(TEXT)
+        TO db_admin, db_security_officer, db_teacher, db_student;
     """)
 
     # RLS
@@ -293,7 +315,7 @@ def main():
     cur.execute("SELECT setval('users_id_seq', (SELECT COALESCE(MAX(id), 1) FROM users))")
     cur.execute("SELECT setval('lessons_id_seq', (SELECT COALESCE(MAX(id), 1) FROM lessons))")
     cur.execute("SELECT setval('audit_logs_id_seq', (SELECT COALESCE(MAX(id), 1) FROM audit_logs))")
-    cur.execute("SELECT setval('grades_id_seq',     (SELECT COALESCE(MAX(id), 1) FROM grades))")
+    cur.execute("SELECT setval('grades_id_seq', (SELECT COALESCE(MAX(id), 1) FROM grades))")
     cur.execute("SELECT setval('attendance_id_seq', (SELECT COALESCE(MAX(id), 1) FROM attendance))")
 
     conn.close()
