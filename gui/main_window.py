@@ -2,7 +2,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
     QLabel, QPushButton, QTextEdit, QLineEdit, QComboBox, QTableWidget,
     QTableWidgetItem, QHeaderView, QMessageBox, QGroupBox, QSplitter,
-    QFileDialog
+    QFileDialog, QDialog, QFormLayout, QStackedWidget
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
@@ -13,6 +13,9 @@ from core.audit_logger import AuditLogger
 from core.rbac_manager import RBACManager, Permission
 from core.db_connector import DBConnector
 from gui.widgets import MetricCard, RiskIndicator
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 
 DARK_STYLE = """
 QMainWindow {
@@ -174,23 +177,34 @@ class MainWindow(QMainWindow):
                                       " padding: 4px 10px; border-radius: 4px;")
         top_bar.addWidget(self.lbl_status)
 
-        lbl_user = QLabel("Пользователь:")
-        top_bar.addWidget(lbl_user)
-
-        self.lbl_current_role = QLabel(
-            f"{self.current_user.username} ({self.current_user.role.value})"
+        self.btn_profile = QPushButton(
+            f"👤 {self._get_display_name()} ({self.current_user.role.value})"
         )
-        self.lbl_current_role.setStyleSheet(
-            "color: #00b4d8; font-size: 12px; font-weight: bold; "
-            "background: #252a33; padding: 4px 10px; border-radius: 4px;"
-        )
-        top_bar.addWidget(self.lbl_current_role)
+        self.btn_profile.setStyleSheet("""
+            QPushButton {
+                background: transparent;
+                border: none;
+                color: #00b4d8;
+                font-size: 12px;
+                font-weight: bold;
+                padding: 4px 10px;
+                text-align: left;
+            }
+            QPushButton:hover { text-decoration: underline; }
+        """)
+        self.btn_profile.setCursor(Qt.PointingHandCursor)
+        self.btn_profile.setToolTip("Открыть личный кабинет")
+        self.btn_profile.clicked.connect(self.open_profile_page)
+        top_bar.addWidget(self.btn_profile)
 
         main_layout.addLayout(top_bar)
 
+        self.stack = QStackedWidget()
+        main_layout.addWidget(self.stack)
+
         # Вкладки: создать только разрешенные
         self.tabs = QTabWidget()
-        main_layout.addWidget(self.tabs)
+        self.stack.addWidget(self.tabs)
         u = self.current_user
 
         if u.has_permission(Permission.VIEW_DASHBOARD):
@@ -242,6 +256,206 @@ class MainWindow(QMainWindow):
             self.tab_help = QWidget()
             self.tabs.addTab(self.tab_help, "❓ Справка по системе")
             # self.setup_help_tab()
+
+        # Личный кабинет
+        self.profile_page = self._build_profile_page()
+        self.stack.addWidget(self.profile_page)
+
+        self.stack.setCurrentIndex(0)
+
+    def open_profile_page(self):
+        """Показать личный кабинет вместо вкладок"""
+        self._refresh_profile_page()
+        self.stack.setCurrentIndex(1)
+
+    def _build_profile_page(self) -> QWidget:
+        """Создаёт страницу личного кабинета"""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(15)
+
+        title = QLabel("🪪 Личный кабинет")
+        title.setStyleSheet("font-size: 20px; font-weight: bold; color: #00b4d8;")
+        layout.addWidget(title)
+
+        gb_info = QGroupBox("Информация о пользователе")
+        form = QFormLayout(gb_info)
+        self.lbl_profile_username = QLabel()
+        self.lbl_profile_fullname = QLabel()
+        self.lbl_profile_role = QLabel()
+        form.addRow("Логин:", self.lbl_profile_username)
+        form.addRow("ФИО:", self.lbl_profile_fullname)
+        form.addRow("Роль:", self.lbl_profile_role)
+
+        # Условное добавление ID - только релевантное для роли
+        self.lbl_profile_teacher_id = None
+        self.lbl_profile_student_id = None
+        self.lbl_profile_staff_id = None
+
+        if self.current_user.teacher_id:
+            self.lbl_profile_teacher_id = QLabel()
+            form.addRow("ID преподавателя:", self.lbl_profile_teacher_id)
+        elif self.current_user.student_id:
+            self.lbl_profile_student_id = QLabel()
+            form.addRow("ID студента:", self.lbl_profile_student_id)
+        elif getattr(self.current_user, "staff_id", None):
+            self.lbl_profile_staff_id = QLabel()
+            form.addRow("ID сотрудника:", self.lbl_profile_staff_id)
+
+        self.lbl_profile_ip = QLabel()
+        form.addRow("IP-адрес:", self.lbl_profile_ip)
+        layout.addWidget(gb_info)
+
+        btn_change = QPushButton("🔑 Сменить пароль")
+        btn_change.clicked.connect(self._open_change_password_dialog)
+        layout.addWidget(btn_change)
+
+        btn_back = QPushButton("← Назад")
+        btn_back.setStyleSheet("background-color: #444;")
+        btn_back.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        layout.addWidget(btn_back)
+
+        layout.addStretch()
+        return page
+
+    def _refresh_profile_page(self):
+        u = self.current_user
+        self.lbl_profile_username.setText(u.username)
+        self.lbl_profile_fullname.setText(self._get_display_name())
+        self.lbl_profile_role.setText(u.role.value)
+        if self.lbl_profile_teacher_id is not None:
+            self.lbl_profile_teacher_id.setText(str(u.teacher_id))
+        if self.lbl_profile_student_id is not None:
+            self.lbl_profile_student_id.setText(str(u.student_id))
+        if getattr(self, "lbl_profile_staff_id", None) is not None:
+            self.lbl_profile_staff_id.setText(str(u.staff_id))
+
+        self.lbl_profile_ip.setText(u.ip_address)
+
+    def _open_change_password_dialog(self):
+        """Открывает диалог смены пароля (поверх главного окна)"""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Смена пароля")
+        dlg.setFixedSize(420, 320)
+        dlg.setStyleSheet("""
+            QDialog { background-color: #191b1f; }
+            QLabel { color: #e0e6ed; font-size: 13px; }
+            QLineEdit {
+                background-color: #14171c; border: 1px solid #333942;
+                border-radius: 4px; color: #ffffff; padding: 6px;
+            }
+            QLineEdit:focus { border: 1px solid #00b4d8; }
+            QPushButton {
+                background-color: #007acc; color: white; border: none;
+                border-radius: 4px; padding: 7px 15px; font-weight: bold;
+            }
+            QPushButton:hover { background-color: #0098ff; }
+            QMessageBox QLabel { color: #000000; }
+        """)
+
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(20, 20, 20, 20)
+        lay.setSpacing(10)
+
+        title = QLabel("🔑 Смена пароля")
+        title.setStyleSheet("font-size: 16px; font-weight: bold; color: #00b4d8;")
+        lay.addWidget(title)
+
+        row1 = QHBoxLayout()
+        row1.addWidget(QLabel("Текущий пароль:"))
+        txt_old = QLineEdit()
+        txt_old.setEchoMode(QLineEdit.Password)
+        row1.addWidget(txt_old)
+        lay.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("Новый пароль:"))
+        txt_new = QLineEdit()
+        txt_new.setEchoMode(QLineEdit.Password)
+        row2.addWidget(txt_new)
+        lay.addLayout(row2)
+
+        row3 = QHBoxLayout()
+        row3.addWidget(QLabel("Повторите новый:"))
+        txt_confirm = QLineEdit()
+        txt_confirm.setEchoMode(QLineEdit.Password)
+        row3.addWidget(txt_confirm)
+        lay.addLayout(row3)
+
+        btn_save = QPushButton("Сменить пароль")
+        lay.addWidget(btn_save)
+
+        btn_cancel = QPushButton("Отмена")
+        btn_cancel.setStyleSheet("background-color: #444;")
+        btn_cancel.clicked.connect(dlg.reject)
+        lay.addWidget(btn_cancel)
+
+        def change_password():
+            old = txt_old.text()
+            new = txt_new.text()
+            confirm = txt_confirm.text()
+
+            if not old or not new:
+                QMessageBox.warning(dlg, "Ошибка", "Заполните все поля")
+                return
+            if new != confirm:
+                QMessageBox.warning(dlg, "Ошибка", "Пароль и подтверждение не совпадают")
+                return
+            if len(new) < 4:
+                QMessageBox.warning(dlg, "Ошибка", "Пароль не короче 4 символов")
+                return
+            if old == new:
+                QMessageBox.warning(dlg, "Ошибка", "Новый пароль совпадает с текущим")
+                return
+
+            try:
+                ph = PasswordHasher()
+
+                cols, rows = self.db.execute_query(
+                    "SELECT get_own_password_hash()",
+                    department_id=self.current_user.department_id,
+                    student_id=self.current_user.student_id,
+                    username=self.current_user.username,
+                )
+                if not rows or not rows[0][0]:
+                    QMessageBox.warning(dlg, "Ошибка", "Пользователь не найден")
+                    return
+
+                stored_hash = rows[0][0]
+                try:
+                    ph.verify(stored_hash, old)
+                except VerifyMismatchError:
+                    QMessageBox.warning(dlg, "Ошибка", "Неверный текущий пароль")
+                    return
+
+                new_hash = ph.hash(new)
+
+                cols, rows = self.db.execute_query(
+                    "SELECT update_own_password(%s)",
+                    department_id=self.current_user.department_id,
+                    student_id=self.current_user.student_id,
+                    username=self.current_user.username,
+                    params=(new_hash,),
+                )
+                ok = bool(rows and rows[0][0])
+
+                if ok:
+                    QMessageBox.information(dlg, "Готово", "Пароль успешно изменён")
+                    dlg.accept()
+                else:
+                    QMessageBox.warning(dlg, "Ошибка", "Не удалось обновить пароль")
+
+            except Exception as e:
+                try:
+                    self.db.conn.rollback()
+                except Exception:
+                    pass
+                QMessageBox.critical(dlg, "Ошибка", f"Не удалось сменить пароль:\n{e}")
+
+        btn_save.clicked.connect(change_password)
+        btn_cancel.clicked.connect(dlg.reject)
+        dlg.exec()
 
     def setup_dash_tab(self):
         layout = QVBoxLayout(self.tab_dash)
@@ -591,6 +805,36 @@ class MainWindow(QMainWindow):
         incidents = len(self.audit.get_incidents())
         self.card_total.update_value(str(total))
         self.card_incidents.update_value(str(incidents))
+
+    def _get_display_name(self) -> str:
+        """ФИО пользователя"""
+        u = self.current_user
+        try:
+            if u.teacher_id:
+                cols, rows = self.db.execute_query(
+                    f"SELECT full_name FROM teachers WHERE id = {u.teacher_id}",
+                    department_id=u.department_id
+                )
+                if rows and rows[0][0]:
+                    return rows[0][0]
+            if u.student_id:
+                cols, rows = self.db.execute_query(
+                    f"SELECT full_name FROM students WHERE id = {u.student_id}",
+                    department_id=u.department_id,
+                    student_id=u.student_id
+                )
+                if rows and rows[0][0]:
+                    return rows[0][0]
+            if u.staff_id:
+                cols, rows = self.db.execute_query(
+                    f"SELECT full_name FROM staff WHERE id = {u.staff_id}",
+                    department_id=u.department_id,
+                )
+                if rows and rows[0][0]:
+                    return rows[0][0]
+        except Exception:
+            pass
+        return u.username
 
     def verify_audit_integrity(self):
         self.audit.reload()
