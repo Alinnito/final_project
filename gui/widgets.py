@@ -2,7 +2,6 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar
 )
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
 
 class MetricCard(QFrame):
     """Информационная карточка метрики безопасности для дашборда"""
@@ -23,7 +22,7 @@ class MetricCard(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
 
         lbl_title = QLabel(title)
-        lbl_title.setStyleSheet("color: #8c9ba5; font-size: 11px; font-weight: bold; text-transform: uppercase;")
+        lbl_title.setStyleSheet("color: #8c9ba5; font-size: 11px; font-weight: bold;")
         layout.addWidget(lbl_title)
 
         self.lbl_value = QLabel(value)
