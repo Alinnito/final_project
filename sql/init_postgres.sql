@@ -22,16 +22,26 @@ CREATE TABLE IF NOT EXISTS positions (
     description TEXT
 );
 
+-- Группы
+CREATE TABLE IF NOT EXISTS groups (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(32) NOT NULL UNIQUE,
+    department_id INT NOT NULL REFERENCES departments(id),
+    year INT
+);
+
 -- Преподаватели
 CREATE TABLE IF NOT EXISTS teachers (
     id SERIAL PRIMARY KEY,
-    full_name VARCHAR(128) NOT NULL,
+    last_name  VARCHAR(64) NOT NULL,
+    first_name VARCHAR(64) NOT NULL,
+    middle_name VARCHAR(64),
     passport_encrypted TEXT NOT NULL,
     phone VARCHAR(32) NOT NULL,
     email VARCHAR(64) NOT NULL,
     salary_encrypted TEXT NOT NULL,
-    department_id INT REFERENCES departments(id),
-    position_id INT REFERENCES positions(id),
+    department_id INT NOT NULL REFERENCES departments(id),
+    position_id INT NOT NULL REFERENCES positions(id),
     hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
     dismissal_date DATE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -42,21 +52,25 @@ CREATE TABLE IF NOT EXISTS teachers (
 -- Студенты
 CREATE TABLE IF NOT EXISTS students (
     id SERIAL PRIMARY KEY,
-    full_name VARCHAR(128) NOT NULL,
-    group_name VARCHAR(32) NOT NULL,
+    last_name  VARCHAR(64) NOT NULL,
+    first_name VARCHAR(64) NOT NULL,
+    middle_name VARCHAR(64),
+    group_id INT REFERENCES groups(id),
     passport_encrypted TEXT NOT NULL,
     phone VARCHAR(32) NOT NULL,
     email VARCHAR(64) NOT NULL,
     scholarship_encrypted TEXT NOT NULL,
-    department_id INT REFERENCES departments(id)
+    department_id INT NOT NULL REFERENCES departments(id)
 );
 
 -- Сотрудники (администраторы, офицеры ИБ)
 CREATE TABLE IF NOT EXISTS staff (
     id SERIAL PRIMARY KEY,
-    full_name VARCHAR(128) NOT NULL,
-    position_id INT REFERENCES positions(id),
-    department_id INT REFERENCES departments(id),
+    last_name  VARCHAR(64) NOT NULL,
+    first_name VARCHAR(64) NOT NULL,
+    middle_name VARCHAR(64),
+    position_id INT NOT NULL REFERENCES positions(id),
+    department_id INT NOT NULL REFERENCES departments(id),
     phone VARCHAR(32),
     email VARCHAR(64),
     hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -91,8 +105,7 @@ CREATE TABLE IF NOT EXISTS lessons (
     lesson_date DATE NOT NULL,
     start_time TIME NOT NULL,
     end_time TIME NOT NULL,
-    lesson_type VARCHAR(16) DEFAULT 'lecture',
-    group_name VARCHAR(32),
+    group_id INT REFERENCES groups(id),
     CONSTRAINT chk_lesson_time CHECK (end_time > start_time)
 );
 
@@ -193,8 +206,15 @@ INSERT INTO classrooms (id, number, building, capacity) VALUES
     (3, '303', 'Корпус В', 40)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO groups (id, name, department_id, year) VALUES
+    (1, 'БИБ-21', 2, 2021),
+    (2, 'БИБ-22', 2, 2022),
+    (3, 'ПМ-21', 3, 2021)
+ON CONFLICT (id) DO NOTHING;
+
 SELECT setval('subjects_id_seq', (SELECT COALESCE(MAX(id), 1) FROM subjects));
 SELECT setval('departments_id_seq', (SELECT COALESCE(MAX(id), 1) FROM departments));
 SELECT setval('roles_id_seq', (SELECT COALESCE(MAX(id), 1) FROM roles));
 SELECT setval('positions_id_seq', (SELECT COALESCE(MAX(id), 1) FROM positions));
 SELECT setval('classrooms_id_seq', (SELECT COALESCE(MAX(id), 1) FROM classrooms));
+SELECT setval('groups_id_seq', (SELECT COALESCE(MAX(id), 1) FROM groups));

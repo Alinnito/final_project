@@ -113,9 +113,9 @@ def main():
         GRANT SELECT ON staff TO db_security_officer;
         
         GRANT SELECT ON departments, positions, classrooms, subjects TO db_teacher;
-        GRANT SELECT (id, full_name, department_id, position_id) ON teachers TO db_teacher;
-        GRANT SELECT (id, full_name, group_name, department_id) ON students TO db_teacher;
-        GRANT SELECT ON lessons TO db_teacher;
+        GRANT SELECT (id, last_name, first_name, middle_name, department_id, position_id) ON teachers TO db_teacher;
+        GRANT SELECT (id, last_name, first_name, middle_name, group_id, department_id) ON students TO db_teacher;
+        GRANT SELECT ON lessons, groups TO db_teacher;
         GRANT INSERT ON audit_logs TO db_teacher;
         GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_teacher;
         GRANT SELECT, INSERT, UPDATE ON grades TO db_teacher;
@@ -124,11 +124,11 @@ def main():
         GRANT USAGE, SELECT ON SEQUENCE attendance_id_seq TO db_teacher;
         
         GRANT SELECT ON departments, positions, classrooms, subjects TO db_student;
-        GRANT SELECT (id, full_name, group_name, department_id) ON students TO db_student;
+        GRANT SELECT (id, last_name, first_name, middle_name, group_id, department_id) ON students TO db_student;
         GRANT SELECT ON lessons TO db_student;
         GRANT INSERT ON audit_logs TO db_student;
         GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_student;
-        GRANT SELECT ON grades, attendance TO db_student;
+        GRANT SELECT ON grades, attendance, groups TO db_student;
         
         GRANT EXECUTE ON FUNCTION compute_audit_hmac(TEXT)
         TO db_admin, db_security_officer, db_teacher, db_student;
@@ -223,20 +223,20 @@ def main():
     cur.execute("SELECT COUNT(*) FROM teachers")
     if cur.fetchone()[0] == 0:
         teach_data = [
-            (1, "Иванов Алексей Сергеевич", crypto.encrypt_field("4510 123456"),
+            (1, "Иванов", "Алексей", "Сергеевич", crypto.encrypt_field("4510 123456"),
              "+7 (916) 111-22-33", "a.ivanov@university.ru",
              crypto.encrypt_field("145000"), 2, 1, "2020-09-01", None),
-            (2, "Петрова Елена Михайловна", crypto.encrypt_field("4512 789012"),
+            (2, "Петрова", "Елена", "Михайловна", crypto.encrypt_field("4512 789012"),
              "+7 (926) 444-55-66", "e.petrova@university.ru",
              crypto.encrypt_field("95000"), 2, 2, "2021-09-01", None),
-            (3, "Сидоров Дмитрий Павлович", crypto.encrypt_field("4515 345678"),
+            (3, "Сидоров", "Дмитрий", "Павлович", crypto.encrypt_field("4515 345678"),
              "+7 (903) 777-88-99", "d.sidorov@university.ru",
              crypto.encrypt_field("120000"), 3, 3, "2022-09-01", None),
         ]
         cur.executemany(
-            "INSERT INTO teachers (id, full_name, passport_encrypted, phone, email, "
+            "INSERT INTO teachers (id, last_name, first_name, middle_name, passport_encrypted, phone, email, "
             "salary_encrypted, department_id, position_id, hire_date, dismissal_date) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             teach_data
         )
 
@@ -244,22 +244,23 @@ def main():
     cur.execute("SELECT COUNT(*) FROM students")
     if cur.fetchone()[0] == 0:
         stud_data = [
-            (1, "Смирнов Максим Игоревич", "БИБ-21", crypto.encrypt_field("4618 901234"),
+            (1, "Смирнов", "Максим", "Игоревич", 1, crypto.encrypt_field("4618 901234"),
              "+7 (999) 123-45-67", "m.smirnov@stud.ru",
              crypto.encrypt_field("12500"), 2),
-            (2, "Ковалева Анна Викторовна", "БИБ-21", crypto.encrypt_field("4619 567890"),
+            (2, "Ковалева", "Анна", "Викторовна", 1, crypto.encrypt_field("4619 567890"),
              "+7 (999) 765-43-21", "a.kovaleva@stud.ru",
              crypto.encrypt_field("18000"), 2),
-            (3, "Васильев Артем Олегович", "БИБ-22", crypto.encrypt_field("4620 112233"),
+            (3, "Васильев", "Артем", "Олегович", 2, crypto.encrypt_field("4620 112233"),
              "+7 (985) 333-22-11", "a.vasiliev@stud.ru",
              crypto.encrypt_field("15000"), 2),
-            (4, "Морозова Ольга Дмитриевна", "ПМ-21", crypto.encrypt_field("4621 445566"),
+            (4, "Морозова", "Ольга", "Дмитриевна", 3, crypto.encrypt_field("4621 445566"),
              "+7 (977) 555-66-77", "o.morozova@stud.ru",
              crypto.encrypt_field("14000"), 3),
         ]
         cur.executemany(
-            "INSERT INTO students (id, full_name, group_name, passport_encrypted, phone, email, scholarship_encrypted, department_id) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO students (id, last_name, first_name, middle_name, group_id, passport_encrypted, phone, "
+            "email, scholarship_encrypted, department_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             stud_data
         )
 
@@ -267,12 +268,12 @@ def main():
     cur.execute("SELECT COUNT(*) FROM staff")
     if cur.fetchone()[0] == 0:
         cur.executemany(
-            "INSERT INTO staff (id, full_name, position_id, department_id, phone, email, hire_date) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO staff (id, last_name, first_name, middle_name, position_id, department_id, phone, email, hire_date) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [
-                (1, "Соколов Игорь Владимирович", 3, 1, "+7 (916) 000-11-22",
+                (1, "Соколов", "Игорь", "Владимирович", 3, 1, "+7 (916) 000-11-22",
                  "i.sokolov@university.ru", "2019-01-15"),
-                (2, "Морозов Дмитрий Андреевич", 4, 1, "+7 (916) 000-33-44",
+                (2, "Морозов", "Дмитрий", "Андреевич", 4, 1, "+7 (916) 000-33-44",
                  "d.morozov@university.ru", "2020-06-01"),
             ]
         )
@@ -281,13 +282,13 @@ def main():
     cur.execute("SELECT COUNT(*) FROM lessons")
     if cur.fetchone()[0] == 0:
         cur.executemany(
-            "INSERT INTO lessons (subject_id, teacher_id, classroom_id, lesson_date, start_time, end_time, lesson_type, group_name) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO lessons (subject_id, teacher_id, classroom_id, lesson_date, start_time, end_time, group_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
             [
-                (1, 1, 1, "2027-01-15", "09:00", "10:30", "lecture", "БИБ-21"),
-                (2, 2, 2, "2027-01-15", "10:45", "12:15", "lecture", "БИБ-21"),
-                (3, 3, 3, "2027-01-16", "09:00", "10:30", "practice", "БИБ-22"),
-                (4, 1, 1, "2027-01-16", "10:45", "12:15", "lecture", "ПМ-21"),
+                (1, 1, 1, "2027-01-15", "09:00", "10:30", 1),
+                (2, 2, 2, "2027-01-15", "10:45", "12:15", 1),
+                (3, 3, 3, "2027-01-16", "09:00", "10:30", 2),
+                (4, 1, 1, "2027-01-16", "10:45", "12:15", 3),
             ]
         )
 
