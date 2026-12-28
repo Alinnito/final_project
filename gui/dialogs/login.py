@@ -6,12 +6,11 @@ from PySide6.QtWidgets import (
     QPushButton, QMessageBox
 )
 from PySide6.QtCore import Qt
-from PySide6.QtNetwork import QNetworkInterface, QHostAddress, QAbstractSocket
+from PySide6.QtNetwork import QNetworkInterface, QAbstractSocket
 from core.db_connector import DBConnector
-import hashlib
 
 class LoginDialog(QDialog):
-    """Диалог входа: логин, пароль, IP-адрес """
+    """Диалог входа: логин, пароль"""
 
     def __init__(self, rbac_manager, db_connector: DBConnector, parent=None):
         super().__init__(parent)
@@ -69,9 +68,7 @@ class LoginDialog(QDialog):
                     return address.toString()
             return "127.0.0.1"
 
-        layout.addWidget(QLabel("IP-адрес:"))
         self.txt_ip = QLineEdit(get_real_ip())
-        layout.addWidget(self.txt_ip)
 
         btn_layout = QHBoxLayout()
         self.btn_login = QPushButton("Войти")

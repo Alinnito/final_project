@@ -5,8 +5,6 @@
 2. Динамическое маскирование персональных данных (Dynamic Data Masking)
 3. Формирование и проверку имитовставки (HMAC) для защиты целостности записей аудита
 """
-import hmac
-import hashlib
 import re
 from typing import Optional, Any
 from core.config import SecurityConfig

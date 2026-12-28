@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QEventLoop
 from core.rbac_manager import RBACManager
 from core.db_connector import DBConnector
-from gui.login_dialog import LoginDialog
+from gui.dialogs import LoginDialog
 from gui.main_window import MainWindow
 
 def main():
