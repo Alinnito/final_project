@@ -88,12 +88,13 @@ class DBConnector:
             cursor = self.conn.cursor()
             cursor.execute(
                 "SELECT u.username, u.password_hash, r.code, "
-                "COALESCE(t.department_id, s.department_id) AS department_id, "
-                "u.teacher_id, u.student_id "
+                "COALESCE(t.department_id, s.department_id, st.department_id) AS department_id, "
+                "u.teacher_id, u.student_id, u.staff_id "
                 "FROM users u "
                 "JOIN roles r ON u.role_id = r.id "
                 "LEFT JOIN teachers t ON u.teacher_id = t.id "
                 "LEFT JOIN students s ON u.student_id = s.id "
+                "LEFT JOIN staff st ON u.staff_id = st.id "
                 "WHERE u.username = %s AND u.is_active = TRUE",
                 (username,)
             )
@@ -113,11 +114,13 @@ class DBConnector:
                 "department_id": row[3],
                 "teacher_id": row[4],
                 "student_id": row[5],
+                "staff_id": row[6],
             }
         except Exception:
             return None
 
-    def execute_query(self, query: str, department_id: Optional[int] = None, student_id: Optional[int] = None):
+    def execute_query(self, query: str, department_id: Optional[int] = None, student_id: Optional[int] = None,
+                      username: Optional[str] = None, params: Optional[tuple] = None):
         """
         Выполняет SQL-запрос.
         Если передан department_id — устанавливает контекст RLS
@@ -137,7 +140,15 @@ class DBConnector:
                         "SELECT set_config('app.current_student_id', %s, true)",
                         (str(student_id),)
                     )
-            cursor.execute(query)
+            if username is not None:
+                cursor.execute("SELECT set_config('app.current_username', %s, true)",
+                               (username,))
+
+            if params:
+                cursor.execute(query, params)
+            else:
+                cursor.execute(query)
+
             if cursor.description:
                 columns = [desc[0] for desc in cursor.description]
                 rows = cursor.fetchall()
@@ -145,6 +156,23 @@ class DBConnector:
                 return columns, rows
             self.conn.commit()
             return ["Результат"], [("Операция успешно завершена",)]
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def execute_transaction(self, queries_with_params):
+        """Выполняет список (query, params) в одной транзакции. Возвращает результаты"""
+        cursor = self.conn.cursor()
+        results = []
+        try:
+            for query, params in queries_with_params:
+                cursor.execute(query, params)
+                if cursor.description:
+                    results.append(cursor.fetchall())
+                else:
+                    results.append(None)
+            self.conn.commit()
+            return results
         except Exception:
             self.conn.rollback()
             raise

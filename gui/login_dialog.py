@@ -125,5 +125,6 @@ class LoginDialog(QDialog):
             user["username"], user["role"], ip, user["department_id"],
             teacher_id=user.get("teacher_id"),
             student_id=user.get("student_id"),
+            staff_id=user.get("staff_id"),
         )
         self.accept()

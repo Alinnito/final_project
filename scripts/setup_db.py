@@ -110,6 +110,7 @@ def main():
         GRANT SELECT, INSERT ON audit_logs TO db_security_officer;
         GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_security_officer;
         GRANT SELECT ON grades, attendance TO db_security_officer;
+        GRANT SELECT ON staff TO db_security_officer;
         
         GRANT SELECT ON departments, positions, classrooms, subjects TO db_teacher;
         GRANT SELECT (id, full_name, department_id, position_id) ON teachers TO db_teacher;
@@ -131,6 +132,14 @@ def main():
         
         GRANT EXECUTE ON FUNCTION compute_audit_hmac(TEXT)
         TO db_admin, db_security_officer, db_teacher, db_student;
+        
+        GRANT EXECUTE ON FUNCTION update_own_password(TEXT)
+            TO db_admin, db_security_officer, db_teacher, db_student;
+        GRANT EXECUTE ON FUNCTION get_own_password_hash()
+            TO db_admin, db_security_officer, db_teacher, db_student;
+
+        GRANT EXECUTE ON FUNCTION update_any_password(TEXT, TEXT)
+            TO db_admin;
     """)
 
     # RLS
@@ -147,6 +156,8 @@ def main():
         ALTER TABLE grades FORCE ROW LEVEL SECURITY;
         ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
         ALTER TABLE attendance FORCE ROW LEVEL SECURITY;
+        ALTER TABLE staff ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE staff FORCE ROW LEVEL SECURITY;
     """)
 
     # Политики RLS
@@ -198,6 +209,11 @@ def main():
         ("attendance", "attendance_student_own",
          "FOR SELECT TO db_student USING "
          "(student_id = NULLIF(current_setting('app.current_student_id', true), '')::int)"),
+
+        ("staff", "staff_admin_all", "FOR ALL TO db_admin USING (true)"),
+        ("staff", "staff_sec_all", "FOR SELECT TO db_security_officer USING (true)"),
+        ("staff", "staff_teacher_deny", "FOR SELECT TO db_teacher USING (false)"),
+        ("staff", "staff_student_deny", "FOR SELECT TO db_student USING (false)"),
     ]
     for table, name, body in policies:
         cur.execute(f"DROP POLICY IF EXISTS {name} ON {table};")
@@ -245,6 +261,20 @@ def main():
             "INSERT INTO students (id, full_name, group_name, passport_encrypted, phone, email, scholarship_encrypted, department_id) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             stud_data
+        )
+
+    # Тестовые данные: staff
+    cur.execute("SELECT COUNT(*) FROM staff")
+    if cur.fetchone()[0] == 0:
+        cur.executemany(
+            "INSERT INTO staff (id, full_name, position_id, department_id, phone, email, hire_date) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                (1, "Соколов Игорь Владимирович", 3, 1, "+7 (916) 000-11-22",
+                 "i.sokolov@university.ru", "2019-01-15"),
+                (2, "Морозов Дмитрий Андреевич", 4, 1, "+7 (916) 000-33-44",
+                 "d.morozov@university.ru", "2020-06-01"),
+            ]
         )
 
     # Тестовые данные: lessons
@@ -296,17 +326,17 @@ def main():
     cur.execute("SELECT COUNT(*) FROM users")
     if cur.fetchone()[0] == 0:
         users = [
-            # username, password, role_id, teacher_id, student_id
-            ("admin_root", "AdminPass2026!", 1, None, None),
-            ("sec_officer", "SecOfficer2026!", 2, None, None),
-            ("teacher_ivanov", "Teacher2026!", 3, 1, None),
-            ("student_smirnov", "Student2026!", 4, None, 1),
+            # username, password, role_id, teacher_id, student_id, staff_id
+            ("admin_root", "AdminPass2026!", 1, None, None, 1),
+            ("sec_officer", "SecOfficer2026!", 2, None, None, 2),
+            ("teacher_ivanov", "Teacher2026!", 3, 1, None, None),
+            ("student_smirnov", "Student2026!", 4, None, 1, None),
         ]
-        for username, pwd, role_id, teach_id, stud_id in users:
+        for username, pwd, role_id, teach_id, stud_id, stf_id in users:
             cur.execute(
-                "INSERT INTO users (username, password_hash, role_id, teacher_id, student_id) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (username, ph.hash(pwd), role_id, teach_id, stud_id)
+                "INSERT INTO users (username, password_hash, role_id, teacher_id, student_id, staff_id) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (username, ph.hash(pwd), role_id, teach_id, stud_id, stf_id)
             )
 
     # Сброс последовательностей (чтобы новые INSERT не падали)
@@ -317,6 +347,7 @@ def main():
     cur.execute("SELECT setval('audit_logs_id_seq', (SELECT COALESCE(MAX(id), 1) FROM audit_logs))")
     cur.execute("SELECT setval('grades_id_seq', (SELECT COALESCE(MAX(id), 1) FROM grades))")
     cur.execute("SELECT setval('attendance_id_seq', (SELECT COALESCE(MAX(id), 1) FROM attendance))")
+    cur.execute("SELECT setval('staff_id_seq', (SELECT COALESCE(MAX(id), 1) FROM staff))")
 
     conn.close()
 
