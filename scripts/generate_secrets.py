@@ -1,5 +1,5 @@
 """
-Генерация secrets.env: ключ Fernet, HMAC-секрет и пароли ролей PostgreSQL.
+Генерация secrets.env: пароли ролей PostgreSQL.
 Запуск: python scripts/generate_secrets.py
 Если secrets.env уже существует — не перезаписывает (защита от потери ключей).
 """
@@ -13,7 +13,6 @@ SECRETS_PATH = BASE_DIR / "secrets.env"
 
 def main():
     lines = [
-        f"DBSEC_ENCRYPTION_KEY={Fernet.generate_key().decode()}",
         f"DB_ADMIN_PASSWORD={secrets.token_urlsafe(32)}",
         f"DB_SECURITY_OFFICER_PASSWORD={secrets.token_urlsafe(32)}",
         f"DB_TEACHER_PASSWORD={secrets.token_urlsafe(32)}",
