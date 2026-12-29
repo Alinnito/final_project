@@ -78,12 +78,12 @@ class UsersTab(QWidget):
         self.table_users.setRowCount(len(rows))
         for r_idx, row in enumerate(rows):
             for c_idx, val in enumerate(row):
-                if c_idx == 4:
+                if c_idx == 3:
                     text = "Да" if val else "Нет"
                 else:
                     text = str(val) if val is not None else "-"
                 item = QTableWidgetItem(text)
-                if c_idx == 4 and val:
+                if c_idx == 3 and val:
                     item.setForeground(QColor("#2a9d8f"))
                 self.table_users.setItem(r_idx, c_idx, item)
 
@@ -334,17 +334,14 @@ class UsersTab(QWidget):
                         QMessageBox.warning(dlg, "Ошибка", "Выберите должность")
                         return
 
-                    passport_enc = self.context.crypto.encrypt_field(passport)
-                    salary_enc = self.context.crypto.encrypt_field(salary)
-
                     profile_query = (
                         "INSERT INTO teachers "
-                        "(last_name, first_name, middle_name, passport_encrypted, phone, email, salary_encrypted, "
-                        " department_id, position_id, hire_date) "
+                        "(last_name, first_name, middle_name, passport_encrypted, phone, email, "
+                        " salary_encrypted, department_id, position_id, hire_date) "
                         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
                     )
                     profile_params = (
-                        last_name, first_name, middle_name, passport_enc, phone, email, salary_enc,
+                        last_name, first_name, middle_name, passport, phone, email, salary,
                         dept_id, position_id, hire_date,
                     )
                     user_col = "teacher_id"
@@ -361,9 +358,6 @@ class UsersTab(QWidget):
                         QMessageBox.warning(dlg, "Ошибка", "Заполните паспорт и стипендию")
                         return
 
-                    passport_enc = self.context.crypto.encrypt_field(passport)
-                    scholarship_enc = self.context.crypto.encrypt_field(scholarship)
-
                     profile_query = (
                         "INSERT INTO students "
                         "(last_name, first_name, middle_name, group_id, passport_encrypted, phone, email, "
@@ -371,8 +365,8 @@ class UsersTab(QWidget):
                         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
                     )
                     profile_params = (
-                        last_name, first_name, middle_name, group_id, passport_enc, phone, email,
-                        scholarship_enc, dept_id,
+                        last_name, first_name, middle_name, group_id, passport, phone, email,
+                        scholarship, dept_id,
                     )
                     user_col = "student_id"
 

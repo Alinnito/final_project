@@ -4,7 +4,6 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
     QFileDialog,
 )
-from PySide6.QtGui import QColor
 
 from core.rbac_manager import Permission
 from gui.context import TabContext
@@ -23,13 +22,8 @@ class AuditTab(QWidget):
         filter_bar.addWidget(QLabel("Фильтр:"))
 
         self.btn_filter_all = QPushButton("Все события")
-        self.btn_filter_all.clicked.connect(lambda: self.refresh(only_incidents=False))
+        self.btn_filter_all.clicked.connect(lambda: self.refresh())
         filter_bar.addWidget(self.btn_filter_all)
-
-        self.btn_filter_inc = QPushButton("Только инциденты ИБ")
-        self.btn_filter_inc.setObjectName("btn_danger")
-        self.btn_filter_inc.clicked.connect(lambda: self.refresh(only_incidents=True))
-        filter_bar.addWidget(self.btn_filter_inc)
 
         filter_bar.addStretch()
 
@@ -48,22 +42,17 @@ class AuditTab(QWidget):
         layout.addLayout(filter_bar)
 
         self.table_audit = QTableWidget()
-        self.table_audit.setColumnCount(8)
+        self.table_audit.setColumnCount(6)
         self.table_audit.setHorizontalHeaderLabels([
-            "ID", "Время", "Пользователь", "IP-адрес", "Операция",
-            "Уровень риска", "Статус", "Запрос",
+            "ID", "Время", "Пользователь", "IP-адрес", "Операция", "Запрос",
         ])
         self.table_audit.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table_audit.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        self.table_audit.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
         layout.addWidget(self.table_audit)
 
-    def refresh(self, only_incidents=False):
+    def refresh(self):
         self.context.audit.reload()
-        records = (
-            self.context.audit.get_incidents()
-            if only_incidents
-            else self.context.audit.records
-        )
+        records = self.context.audit.records
         self.table_audit.setRowCount(len(records))
         for idx, r in enumerate(reversed(records)):
             self.table_audit.setItem(idx, 0, QTableWidgetItem(str(r.record_id)))
@@ -72,26 +61,13 @@ class AuditTab(QWidget):
             self.table_audit.setItem(idx, 3, QTableWidgetItem(r.client_ip))
             self.table_audit.setItem(idx, 4, QTableWidgetItem(r.operation_type))
 
-            item_risk = QTableWidgetItem(f"{r.risk_score}/100")
-            if r.risk_score >= 70:
-                item_risk.setBackground(QColor("#781c24"))
-            elif r.risk_score >= 40:
-                item_risk.setBackground(QColor("#664d03"))
-            else:
-                item_risk.setBackground(QColor("#0f5132"))
-            item_risk.setForeground(QColor("#ffffff"))
-            self.table_audit.setItem(idx, 5, item_risk)
-
-            status = "ЗАБЛОКИРОВАН" if r.is_blocked else "Разрешен"
-            self.table_audit.setItem(idx, 6, QTableWidgetItem(status))
-
             if r.query_text:
                 display = r.query_text
             elif r.table_name:
                 display = f"{r.operation_type} {r.table_name} (id={r.record_id_ref})"
             else:
                 display = r.operation_type
-            self.table_audit.setItem(idx, 7, QTableWidgetItem(display))
+            self.table_audit.setItem(idx, 5, QTableWidgetItem(display))
 
     def _verify_audit_integrity(self):
         self.context.audit.reload()
