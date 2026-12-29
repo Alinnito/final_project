@@ -4,15 +4,12 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal
 
-from core.crypto_engine import CryptoEngine
-from core.sqli_detector import SQLiDetector
 from core.audit_logger import AuditLogger
 from core.rbac_manager import RBACManager, Permission
 from core.db_connector import DBConnector
 
 from gui.context import TabContext
 from gui.tabs.dashboard_tab import DashboardTab
-from gui.tabs.inspector_tab import InspectorTab
 from gui.tabs.audit_tab import AuditTab
 from gui.tabs.users_tab import UsersTab
 #from gui.tabs.students_tab import StudentsTab
@@ -35,9 +32,7 @@ class MainWindow(QMainWindow):
         self.resize(1150, 750)
         self.setStyleSheet(DARK_STYLE)
 
-        self.crypto = CryptoEngine()
         self.db = db_connector or DBConnector()
-        self.sqli = SQLiDetector()
         self.rbac = rbac or RBACManager()
 
         if current_user is None:
@@ -46,16 +41,14 @@ class MainWindow(QMainWindow):
 
         can_view_audit = self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS)
         self.audit = AuditLogger(
-            self.crypto, db_connector=self.db, load_history=can_view_audit
+            db_connector=self.db, load_history=can_view_audit
         )
 
         # Общий контекст для вкладок
         self.context = TabContext(
             db=self.db,
             current_user=self.current_user,
-            crypto=self.crypto,
             audit=self.audit,
-            sqli=self.sqli,
         )
 
         self.init_ui()
@@ -134,9 +127,6 @@ class MainWindow(QMainWindow):
 
         if u.has_permission(Permission.VIEW_DASHBOARD):
             self.tabs.addTab(DashboardTab(self.context), "📊 Дашборд безопасности")
-
-        if u.has_permission(Permission.VIEW_INSPECTOR):
-            self.tabs.addTab(InspectorTab(self.context), "🔍 Инспектор SQL-запросов")
 
         if u.has_permission(Permission.VIEW_AUDIT_LOGS):
             self.tabs.addTab(AuditTab(self.context), "📋 Журнал аудита и инциденты")

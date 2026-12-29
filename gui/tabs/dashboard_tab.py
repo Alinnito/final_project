@@ -19,10 +19,8 @@ class DashboardTab(QWidget):
         # Карточки метрик
         cards_layout = QHBoxLayout()
         self.card_total = MetricCard("Всего запросов", "0", "обработано шлюзом", "#00b4d8")
-        self.card_incidents = MetricCard("Инцидентов ИБ", "0", "высокой важности", "#f4a261")
         self.card_integrity = MetricCard("Целостность логов", "✅", "HMAC-SHA256 подпись", "#2a9d8f")
         cards_layout.addWidget(self.card_total)
-        cards_layout.addWidget(self.card_incidents)
         cards_layout.addWidget(self.card_integrity)
         layout.addLayout(cards_layout)
 
@@ -30,9 +28,8 @@ class DashboardTab(QWidget):
         gb_state = QGroupBox("Текущий статус подсистемы информационной безопасности")
         gb_layout = QVBoxLayout(gb_state)
         lbl_info = QLabel(
-            "SQLi-детектор - сигнатурный + эвристический анализ запросов, оценка риска (0–100), блокировка при ≥ 70\n"
             "Маскирование ПДн (DDM) - телефон, email, паспорт, оклад/стипендия при отображении без прав\n\n"
-            "Криптографическая защита - AES-128 Fernet (паспорта, оклады, стипендии), ключ в secrets.env\n"
+            "Криптографическая защита - pgcrypto (AES-256) в БД, ключ в security_secrets;\n"
             "Аудит транзакций - HMAC-SHA256 + цепочка хешей + checkpoint\n"
             "Разграничение доступа - RBAC (интерфейс) + GRANT/REVOKE + RLS (PostgreSQL)"
         )
@@ -61,9 +58,7 @@ class DashboardTab(QWidget):
         if not self.context.audit:
             return
         total = len(self.context.audit.records)
-        incidents = len(self.context.audit.get_incidents())
         self.card_total.update_value(str(total))
-        self.card_incidents.update_value(str(incidents))
 
     def _verify_audit_integrity(self):
         self.context.audit.reload()

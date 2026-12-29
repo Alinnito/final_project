@@ -9,7 +9,6 @@ from pathlib import Path
 from dataclasses import dataclass, asdict
 from typing import List, Optional
 from core.db_connector import DBConnector
-from core.crypto_engine import CryptoEngine
 
 CHECKPOINT_PATH = Path(__file__).resolve().parent.parent / "audit_checkpoint.json"
 
@@ -25,17 +24,13 @@ class AuditRecord:
     record_id_ref: Optional[int]
     old_data: Optional[str]
     new_data: Optional[str]
-    risk_score: int
-    is_blocked: bool
-    incident_type: Optional[str]
     prev_hash: str
     integrity_hmac: str
 
 class AuditLogger:
-    def __init__(self, crypto_engine: Optional[CryptoEngine] = None, db_connector: Optional[DBConnector] = None,
+    def __init__(self, db_connector: Optional[DBConnector] = None,
                  load_history=True):
         self.db = db_connector
-        self.crypto_engine = crypto_engine or CryptoEngine()
         self.records: List[AuditRecord] = []
         self._counter = 1
         self._events_since_checkpoint = 0
@@ -54,9 +49,6 @@ class AuditLogger:
             str(r.record_id_ref) if r.record_id_ref is not None else "",
             r.old_data or "",
             r.new_data or "",
-            str(r.risk_score),
-            "true" if r.is_blocked else "false",
-            r.incident_type or "",
         ])
 
     def _load_from_db(self):
@@ -67,8 +59,8 @@ class AuditLogger:
             cursor.execute(
                 "SELECT id, event_time, username, client_ip, operation_type, "
                 "query_text, table_name, record_id, "
-                "old_data::text, new_data::text, risk_score, "
-                "is_blocked, incident_type, prev_hash, integrity_hmac "
+                "old_data::text, new_data::text, "
+                "prev_hash, integrity_hmac "
                 "FROM audit_logs ORDER BY id"
             )
             for row in cursor.fetchall():
@@ -76,9 +68,8 @@ class AuditLogger:
                     record_id=row[0], timestamp=str(row[1]),
                     username=row[2], client_ip=row[3], operation_type=row[4],
                     query_text=row[5], table_name=row[6], record_id_ref=row[7],
-                    old_data=row[8], new_data=row[9], risk_score=row[10],
-                    is_blocked=bool(row[11]), incident_type=row[12],
-                    prev_hash=row[13], integrity_hmac=row[14]
+                    old_data=row[8], new_data=row[9],
+                    prev_hash=row[10], integrity_hmac=row[11]
                 )
                 self.records.append(rec)
                 if rec.record_id >= self._counter:
@@ -86,8 +77,7 @@ class AuditLogger:
         except Exception:
             return
 
-    def log_event(self, username: str, client_ip: str, query: str,
-                  risk_score: int, is_blocked: bool, incident_type: Optional[str] = None) -> AuditRecord:
+    def log_event(self, username: str, client_ip: str, query: str) -> AuditRecord:
         """Регистрирует событие доступа к БД"""
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         op = "SELECT"
@@ -113,7 +103,6 @@ class AuditLogger:
         data = "|".join([
             str(record_id), prev_hash, username, client_ip, op,
             query or "", "", "", "", "",
-            str(risk_score), "true" if is_blocked else "false", incident_type or ""
         ])
 
         # HMAC — через SQL
@@ -123,10 +112,9 @@ class AuditLogger:
         try:
             cursor.execute(
                 "INSERT INTO audit_logs (id, event_time, username, client_ip, operation_type, "
-                "query_text, risk_score, is_blocked, incident_type, prev_hash, integrity_hmac) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (record_id, ts, username, client_ip, op, query,
-                 risk_score, is_blocked, incident_type, prev_hash, hmac_sig)
+                "query_text, prev_hash, integrity_hmac) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (record_id, ts, username, client_ip, op, query, prev_hash, hmac_sig),
             )
             self.db.conn.commit()
         except Exception as e:
@@ -137,8 +125,7 @@ class AuditLogger:
             record_id=record_id, timestamp=ts,
             username=username, client_ip=client_ip, operation_type=op,
             query_text=query, table_name=None, record_id_ref=None,
-            old_data=None, new_data=None, risk_score=risk_score,
-            is_blocked=is_blocked, incident_type=incident_type,
+            old_data=None, new_data=None,
             prev_hash=prev_hash, integrity_hmac=hmac_sig
         )
         self.records.append(record)
@@ -239,10 +226,6 @@ class AuditLogger:
         except Exception:
             return None
 
-    def get_incidents(self) -> List[AuditRecord]:
-        """Возвращает только те записи, которые были классифицированы как инциденты ИБ"""
-        return [r for r in self.records if r.risk_score >= 50 or r.is_blocked]
-
     def export_json(self) -> str:
         """Экспорт журнала аудита в формат JSON"""
         return json.dumps([asdict(r) for r in self.records], ensure_ascii=False, indent=2)
@@ -261,7 +244,6 @@ class AuditLogger:
             raise RuntimeError("Ожидается непустой JSON-массив записей")
 
         required = {"record_id", "timestamp", "username", "client_ip",
-                    "operation_type", "risk_score", "is_blocked",
                     "prev_hash", "integrity_hmac"}
         for i, r in enumerate(records_data):
             missing = required - set(r.keys())
@@ -282,9 +264,9 @@ class AuditLogger:
                 cursor.execute(
                     "INSERT INTO audit_logs "
                     "(id, event_time, username, client_ip, operation_type, "
-                    "query_text, table_name, record_id, old_data, new_data, risk_score, "
-                    "is_blocked, incident_type, prev_hash, integrity_hmac) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "query_text, table_name, record_id, old_data, new_data, "
+                    "prev_hash, integrity_hmac) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         r["record_id"],
                         r["timestamp"],
@@ -296,9 +278,6 @@ class AuditLogger:
                         r.get("record_id_ref"),
                         r.get("old_data"),
                         r.get("new_data"),
-                        r["risk_score"],
-                        r["is_blocked"],
-                        r.get("incident_type"),
                         r["prev_hash"],
                         r["integrity_hmac"],
                     )

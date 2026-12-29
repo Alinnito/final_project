@@ -5,8 +5,6 @@
 from dataclasses import dataclass
 from typing import Optional
 
-from core.crypto_engine import CryptoEngine
-from core.sqli_detector import SQLiDetector
 from core.audit_logger import AuditLogger
 from core.db_connector import DBConnector
 from core.rbac_manager import UserSession
@@ -15,9 +13,7 @@ from core.rbac_manager import UserSession
 class TabContext:
     db: DBConnector
     current_user: UserSession
-    crypto: CryptoEngine
     audit: Optional[AuditLogger] = None
-    sqli: Optional[SQLiDetector] = None
 
     def get_display_name(self) -> str:
         """ФИО пользователя (teacher/student/staff) или username."""

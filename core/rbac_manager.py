@@ -18,8 +18,6 @@ class Permission(Enum):
 
     # Просмотр форм
     VIEW_DASHBOARD = "view_dashboard"
-    VIEW_INSPECTOR = "view_inspector"
-    VIEW_MASKING = "view_masking"
     MANAGE_USERS = "manage_users"
     VIEW_SETTINGS = "view_settings"
     VIEW_STUDENTS = "view_students"
@@ -45,8 +43,6 @@ ROLE_PERMISSIONS = {
         Permission.IMPORT_AUDIT_LOGS,
         Permission.IMPORT_DATA,
         Permission.VIEW_DASHBOARD,
-        Permission.VIEW_INSPECTOR,
-        Permission.VIEW_MASKING,
         Permission.MANAGE_USERS,
         Permission.VIEW_SETTINGS,
         Permission.VIEW_STUDENTS,
@@ -60,8 +56,6 @@ ROLE_PERMISSIONS = {
         Permission.VIEW_AUDIT_LOGS,
         Permission.EXPORT_INCIDENTS,
         Permission.VIEW_DASHBOARD,
-        Permission.VIEW_INSPECTOR,
-        Permission.VIEW_MASKING,
         Permission.VIEW_SETTINGS,
         Permission.VIEW_HELP,
     },

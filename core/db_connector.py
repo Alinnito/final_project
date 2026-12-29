@@ -6,7 +6,6 @@
 import os
 from typing import List, Tuple, Optional
 from core.config import DatabaseConfig
-from core.crypto_engine import CryptoEngine
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
@@ -18,9 +17,8 @@ ROLE_TO_DB_USER = {
 }
 
 class DBConnector:
-    def __init__(self, config: Optional[DatabaseConfig] = None, crypto: Optional[CryptoEngine] = None):
+    def __init__(self, config: Optional[DatabaseConfig] = None):
         self.config = config or DatabaseConfig()
-        self.crypto = crypto or CryptoEngine()
         self.is_connected = False
         self.mode = "PostgreSQL"
         self.conn = None
