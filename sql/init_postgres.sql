@@ -18,30 +18,51 @@ CREATE TABLE IF NOT EXISTS departments (
 -- Должности
 CREATE TABLE IF NOT EXISTS positions (
     id SERIAL PRIMARY KEY,
-    title VARCHAR(128) NOT NULL,
+    title VARCHAR(128) NOT NULL UNIQUE,
     description TEXT
 );
 
--- Группы
-CREATE TABLE IF NOT EXISTS groups (
+-- Форма обучения
+CREATE TABLE IF NOT EXISTS education_forms (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(32) NOT NULL UNIQUE,
+    title VARCHAR(128) NOT NULL UNIQUE,
+    description TEXT
+);
+
+-- Уровни образования
+CREATE TABLE IF NOT EXISTS education_levels (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(128) NOT NULL UNIQUE,
+    description TEXT
+);
+
+-- Специальности и направления
+CREATE TABLE IF NOT EXISTS specialties (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(128) NOT NULL,
+    code VARCHAR(128) NOT NULL UNIQUE,
+    id_education_levels INT NOT NULL REFERENCES education_levels(id),
     department_id INT NOT NULL REFERENCES departments(id),
-    year INT
+    description TEXT
 );
 
 -- Преподаватели
 CREATE TABLE IF NOT EXISTS teachers (
     id SERIAL PRIMARY KEY,
-    last_name  VARCHAR(64) NOT NULL,
+    last_name VARCHAR(64) NOT NULL,
     first_name VARCHAR(64) NOT NULL,
     middle_name VARCHAR(64),
     passport_encrypted TEXT NOT NULL,
     phone VARCHAR(32) NOT NULL,
-    email VARCHAR(64) NOT NULL,
+    email VARCHAR(64) NOT NULL UNIQUE,
+    birth_date DATE NOT NULL,
     salary_encrypted TEXT NOT NULL,
     department_id INT NOT NULL REFERENCES departments(id),
     position_id INT NOT NULL REFERENCES positions(id),
+    academic_degree VARCHAR(100),
+    academic_title VARCHAR(100),
+    specialization VARCHAR(150),
+    employment_type VARCHAR(50),
     hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
     dismissal_date DATE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -49,73 +70,52 @@ CREATE TABLE IF NOT EXISTS teachers (
         CHECK (dismissal_date IS NULL OR dismissal_date >= hire_date)
 );
 
+-- Группы
+CREATE TABLE IF NOT EXISTS groups (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(32) NOT NULL UNIQUE,
+    specialty_id INT NOT NULL REFERENCES specialties(id),
+    admission_year INT NOT NULL,
+    graduation_year INT,
+    curator_teacher_id INT REFERENCES teachers(id)
+);
+
 -- Студенты
 CREATE TABLE IF NOT EXISTS students (
     id SERIAL PRIMARY KEY,
-    last_name  VARCHAR(64) NOT NULL,
+    last_name VARCHAR(64) NOT NULL,
     first_name VARCHAR(64) NOT NULL,
     middle_name VARCHAR(64),
     group_id INT REFERENCES groups(id),
+    specialty_id INT NOT NULL REFERENCES specialties(id),
     passport_encrypted TEXT NOT NULL,
     phone VARCHAR(32) NOT NULL,
-    email VARCHAR(64) NOT NULL,
-    scholarship_encrypted TEXT NOT NULL,
-    department_id INT NOT NULL REFERENCES departments(id)
+    email VARCHAR(64) NOT NULL UNIQUE,
+    birth_date DATE NOT NULL,
+    scholarship_encrypted TEXT,
+    enrollment_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    graduation_date DATE,
+    id_education_form INT REFERENCES education_forms(id),
+    CHECK (graduation_date IS NULL OR graduation_date >= enrollment_date)
 );
 
--- Сотрудники (администраторы, офицеры ИБ)
-CREATE TABLE IF NOT EXISTS staff (
+-- Сотрудники
+CREATE TABLE IF NOT EXISTS employees (
     id SERIAL PRIMARY KEY,
-    last_name  VARCHAR(64) NOT NULL,
+    last_name VARCHAR(64) NOT NULL,
     first_name VARCHAR(64) NOT NULL,
     middle_name VARCHAR(64),
+    passport_encrypted TEXT NOT NULL,
+    phone VARCHAR(32),
+    email VARCHAR(64) NOT NULL UNIQUE,
+    birth_date DATE NOT NULL,
+    salary_encrypted TEXT,
     position_id INT NOT NULL REFERENCES positions(id),
     department_id INT NOT NULL REFERENCES departments(id),
-    phone VARCHAR(32),
-    email VARCHAR(64),
     hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
     dismissal_date DATE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_staff_dismissal_after_hire
-        CHECK (dismissal_date IS NULL OR dismissal_date >= hire_date)
-);
-
--- Справочник дисциплин
-CREATE TABLE IF NOT EXISTS subjects (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(128) NOT NULL UNIQUE,
-    code VARCHAR(32) UNIQUE,
-    description TEXT
-);
-
--- Кабинеты
-CREATE TABLE IF NOT EXISTS classrooms (
-    id SERIAL PRIMARY KEY,
-    number VARCHAR(16) NOT NULL UNIQUE,
-    building VARCHAR(64),
-    capacity INT
-);
-
--- Занятия
-CREATE TABLE IF NOT EXISTS lessons (
-    id SERIAL PRIMARY KEY,
-    subject_id INT NOT NULL REFERENCES subjects(id) ON DELETE RESTRICT,
-    teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE RESTRICT,
-    classroom_id INT NOT NULL REFERENCES classrooms(id) ON DELETE RESTRICT,
-    lesson_date DATE NOT NULL,
-    start_time TIME NOT NULL,
-    end_time TIME NOT NULL,
-    group_id INT NOT NULL REFERENCES groups(id),
-    CONSTRAINT chk_lesson_time CHECK (end_time > start_time),
-    CONSTRAINT uq_lessons_all_fields UNIQUE (
-        subject_id,
-        teacher_id,
-        classroom_id,
-        lesson_date,
-        start_time,
-        end_time,
-        group_id
-    )
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (dismissal_date IS NULL OR dismissal_date >= hire_date)
 );
 
 -- Роли
@@ -132,33 +132,23 @@ CREATE TABLE IF NOT EXISTS users (
     username VARCHAR(64) NOT NULL UNIQUE,
     password_hash VARCHAR(128) NOT NULL,
     role_id INT NOT NULL REFERENCES roles(id),
-    teacher_id INT REFERENCES teachers(id),
-    student_id INT REFERENCES students(id),
-    staff_id INT REFERENCES staff(id),
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    teacher_id INT UNIQUE REFERENCES teachers(id),
+    student_id INT UNIQUE REFERENCES students(id),
+    employee_id INT UNIQUE REFERENCES employees(id),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (num_nonnulls(teacher_id, student_id, employee_id) <= 1)
 );
 
--- Оценки
-CREATE TABLE IF NOT EXISTS grades (
-    id SERIAL PRIMARY KEY,
-    student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    subject_id INT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
-    grade INT NOT NULL CHECK (grade BETWEEN 2 AND 5),
-    grade_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    teacher_id INT REFERENCES teachers(id),
-    comment TEXT,
-    UNIQUE (student_id, subject_id, grade_date)
-);
-
--- Посещаемость
-CREATE TABLE IF NOT EXISTS attendance (
-    id SERIAL PRIMARY KEY,
-    student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    lesson_id INT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('Присутствовал', 'Отсутствовал', 'Опоздал', 'Нет по уважительной причине')),
-    note TEXT,
-    UNIQUE (student_id, lesson_id)
+-- Сессии пользователей
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ip_address INET NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ended_at TIMESTAMPTZ,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CHECK (ended_at IS NULL OR ended_at >= started_at)
 );
 
 -- Журнал аудит
@@ -166,7 +156,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGSERIAL PRIMARY KEY,
     event_time TIMESTAMPTZ NOT NULL DEFAULT now(),
     username VARCHAR(64) NOT NULL,
-    client_ip VARCHAR(45) NOT NULL,
     operation_type VARCHAR(16) NOT NULL CHECK (operation_type IN (
         'SELECT','INSERT','UPDATE','DELETE','DROP','ALTER','CREATE','TRUNCATE'
     )),
@@ -176,5 +165,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     old_data JSONB,
     new_data JSONB,
     prev_hash VARCHAR(64) NOT NULL,
-    integrity_hmac VARCHAR(64) NOT NULL
+    integrity_hmac VARCHAR(64) NOT NULL,
+    department_id  INT
 );

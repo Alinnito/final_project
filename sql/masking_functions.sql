@@ -1,5 +1,4 @@
 -- Функции маскирования персональных данных
-
 CREATE OR REPLACE FUNCTION mask_phone(p_value text)
 RETURNS text
 IMMUTABLE
@@ -89,13 +88,42 @@ AS $$
     END;
 $$ LANGUAGE sql;
 
--- Функции маскировки исполняются владельцем представлений.
+-- Расшифровать + замаскировать
+CREATE OR REPLACE FUNCTION mask_passport_encrypted(p_ciphertext text)
+RETURNS text
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF p_ciphertext IS NULL THEN
+        RETURN NULL;
+    END IF;
+    RETURN mask_passport(decrypt_sensitive_value(p_ciphertext));
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION mask_salary_encrypted(p_ciphertext text)
+RETURNS text
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF p_ciphertext IS NULL THEN
+        RETURN NULL;
+    END IF;
+    RETURN mask_salary(decrypt_sensitive_value(p_ciphertext));
+END;
+$$ LANGUAGE plpgsql;
+
+-- Смена владельца и отзыв публичного доступа
 ALTER FUNCTION public.mask_phone(text) OWNER TO db_crypto_owner;
 ALTER FUNCTION public.mask_email(text) OWNER TO db_crypto_owner;
 ALTER FUNCTION public.mask_passport(text) OWNER TO db_crypto_owner;
 ALTER FUNCTION public.mask_card(text) OWNER TO db_crypto_owner;
 ALTER FUNCTION public.mask_salary(text) OWNER TO db_crypto_owner;
 ALTER FUNCTION public.mask_inn_snils(text) OWNER TO db_crypto_owner;
+ALTER FUNCTION mask_passport_encrypted(text) OWNER TO db_crypto_owner;
+ALTER FUNCTION mask_salary_encrypted(text)   OWNER TO db_crypto_owner;
 
 REVOKE ALL ON FUNCTION public.mask_phone(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.mask_email(text) FROM PUBLIC;
@@ -103,3 +131,5 @@ REVOKE ALL ON FUNCTION public.mask_passport(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.mask_card(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.mask_salary(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.mask_inn_snils(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION mask_passport_encrypted(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION mask_salary_encrypted(text)   FROM PUBLIC;

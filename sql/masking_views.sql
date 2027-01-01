@@ -1,100 +1,67 @@
+-- Права владельца представлений
+GRANT SELECT ON students, teachers, employees, groups, specialties, education_forms, education_levels, departments TO db_crypto_owner;
+GRANT EXECUTE ON FUNCTION decrypt_sensitive_value(TEXT) TO db_crypto_owner;
+
+-- RLS на исходных таблицах
+ALTER TABLE students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE students FORCE ROW LEVEL SECURITY;
+ALTER TABLE teachers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE teachers FORCE ROW LEVEL SECURITY;
+ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE employees FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS students_view_policy ON students;
+CREATE POLICY students_view_policy ON students FOR SELECT TO db_crypto_owner
+USING (session_user IN ('db_auditor', 'db_security_admin', 'db_operator', 'db_reference_admin'));
+
+DROP POLICY IF EXISTS teachers_view_policy ON teachers;
+CREATE POLICY teachers_view_policy ON teachers FOR SELECT TO db_crypto_owner
+USING (session_user IN ('db_auditor', 'db_security_admin', 'db_operator', 'db_reference_admin'));
+
+DROP POLICY IF EXISTS employees_view_policy ON employees;
+CREATE POLICY employees_view_policy ON employees FOR SELECT TO db_crypto_owner
+USING (session_user IN ('db_auditor', 'db_security_admin', 'db_operator', 'db_reference_admin'));
+
 -- Представления с маскированными персональными данными
+CREATE OR REPLACE VIEW students_masked WITH (security_barrier = true) AS
+SELECT s.id, s.last_name, s.first_name, s.middle_name,
+       g.name AS group_name,
+       sp.title AS specialty,
+       sp.code AS specialty_code,
+       d.name AS department,
+       ef.title AS education_form,
+       mask_passport_encrypted(s.passport_encrypted) AS passport,
+       mask_phone(s.phone) AS phone,
+       mask_email(s.email) AS email,
+       mask_salary_encrypted(s.scholarship_encrypted) AS scholarship,
+       s.enrollment_date, s.graduation_date
+FROM students s
+LEFT JOIN groups g ON g.id = s.group_id
+JOIN specialties sp ON sp.id = s.specialty_id
+JOIN departments d ON d.id = sp.department_id
+LEFT JOIN education_forms ef ON ef.id = s.id_education_form;
 
-GRANT SELECT ON students, teachers, staff TO db_crypto_owner;
-GRANT EXECUTE ON FUNCTION decrypt_sensitive_value(text) TO db_crypto_owner;
+CREATE OR REPLACE VIEW teachers_masked WITH (security_barrier = true) AS
+SELECT id, last_name, first_name, middle_name,
+       mask_passport_encrypted(passport_encrypted) AS passport,
+       mask_phone(phone) AS phone,
+       mask_email(email) AS email,
+       mask_salary_encrypted(salary_encrypted) AS salary,
+       department_id, position_id, academic_degree, academic_title, specialization,
+       employment_type, hire_date, dismissal_date, created_at
+FROM teachers;
 
-DROP POLICY IF EXISTS students_masked_view_access ON students;
-CREATE POLICY students_masked_view_access ON students
-FOR SELECT TO db_crypto_owner
-USING (
-    CASE session_user
-        WHEN 'db_admin' THEN true
-        WHEN 'db_security_officer' THEN true
-        WHEN 'db_teacher' THEN department_id =
-            NULLIF(current_setting('app.current_department_id', true), '')::int
-        WHEN 'db_student' THEN id =
-            NULLIF(current_setting('app.current_student_id', true), '')::int
-        ELSE false
-    END
-);
+CREATE OR REPLACE VIEW employees_masked WITH (security_barrier = true) AS
+SELECT id, last_name, first_name, middle_name,
+       mask_passport_encrypted(passport_encrypted) AS passport,
+       mask_phone(phone) AS phone,
+       mask_email(email) AS email,
+       mask_salary_encrypted(salary_encrypted) AS salary,
+       position_id, department_id, hire_date, dismissal_date, created_at
+FROM employees;
 
-DROP POLICY IF EXISTS teachers_masked_view_access ON teachers;
-CREATE POLICY teachers_masked_view_access ON teachers
-FOR SELECT TO db_crypto_owner
-USING (
-    CASE session_user
-        WHEN 'db_admin' THEN true
-        WHEN 'db_security_officer' THEN true
-        WHEN 'db_teacher' THEN department_id =
-            NULLIF(current_setting('app.current_department_id', true), '')::int
-        ELSE false
-    END
-);
-
-DROP POLICY IF EXISTS staff_masked_view_access ON staff;
-CREATE POLICY staff_masked_view_access ON staff
-FOR SELECT TO db_crypto_owner
-USING (
-    CASE session_user
-        WHEN 'db_admin' THEN true
-        WHEN 'db_security_officer' THEN true
-        ELSE false
-    END
-);
-
-CREATE OR REPLACE VIEW students_masked
-WITH (security_barrier = true)
-AS
-SELECT
-    s.id,
-    s.last_name,
-    s.first_name,
-    s.middle_name,
-    s.group_id,
-    mask_passport(decrypt_sensitive_value(s.passport_encrypted)) AS passport,
-    mask_phone(s.phone) AS phone,
-    mask_email(s.email) AS email,
-    mask_salary(decrypt_sensitive_value(s.scholarship_encrypted)) AS scholarship,
-    s.department_id
-FROM students AS s;
-
-CREATE OR REPLACE VIEW teachers_masked
-WITH (security_barrier = true)
-AS
-SELECT
-    t.id,
-    t.last_name,
-    t.first_name,
-    t.middle_name,
-    mask_passport(decrypt_sensitive_value(t.passport_encrypted)) AS passport,
-    mask_phone(t.phone) AS phone,
-    mask_email(t.email) AS email,
-    mask_salary(decrypt_sensitive_value(t.salary_encrypted)) AS salary,
-    t.department_id,
-    t.position_id,
-    t.hire_date,
-    t.dismissal_date,
-    t.created_at
-FROM teachers AS t;
-
-CREATE OR REPLACE VIEW staff_masked
-WITH (security_barrier = true)
-AS
-SELECT
-    st.id,
-    st.last_name,
-    st.first_name,
-    st.middle_name,
-    st.position_id,
-    st.department_id,
-    mask_phone(st.phone) AS phone,
-    mask_email(st.email) AS email,
-    st.hire_date,
-    st.dismissal_date,
-    st.created_at
-FROM staff AS st;
-
-ALTER VIEW students_masked OWNER TO db_crypto_owner;
-ALTER VIEW teachers_masked OWNER TO db_crypto_owner;
-ALTER VIEW staff_masked OWNER TO db_crypto_owner;
-REVOKE CREATE ON SCHEMA public FROM db_crypto_owner;
+-- Владелец представлений и отзыв публичного доступа
+ALTER VIEW students_masked  OWNER TO db_crypto_owner;
+ALTER VIEW teachers_masked  OWNER TO db_crypto_owner;
+ALTER VIEW employees_masked OWNER TO db_crypto_owner;
+REVOKE ALL ON students_masked, teachers_masked, employees_masked FROM PUBLIC;

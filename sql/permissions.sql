@@ -1,59 +1,50 @@
--- Права доступа, RLS и политики (после init_postgres.sql, roles.sql и triggers.sql)
-DO $$ BEGIN
+-- Права доступа, RLS и политики
+DO $$
+BEGIN
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO db_admin, db_security_officer, db_teacher, db_student', current_database());
-END $$;
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO db_auditor, db_security_admin, db_operator, db_reference_admin', current_database());
+END;
+$$;
 
-GRANT USAGE ON SCHEMA public TO db_admin, db_security_officer, db_teacher, db_student;
+-- Отзыв публичных прав и USAGE на схему
+REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO db_auditor, db_security_admin, db_operator, db_reference_admin, db_crypto_owner;
 
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO db_admin;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO db_admin;
+-- SELECT на справочники
+GRANT SELECT ON departments, positions, roles, education_forms, education_levels, specialties, groups
+    TO db_auditor, db_security_admin, db_reference_admin, db_operator;
 
--- Ключ шифрования недоступен прикладным ролям напрямую
-REVOKE ALL ON TABLE security_secrets FROM PUBLIC, db_admin,
-    db_security_officer, db_teacher, db_student;
-REVOKE ALL ON FUNCTION encrypt_sensitive_value(TEXT) FROM PUBLIC,
-    db_admin, db_security_officer, db_teacher, db_student;
-REVOKE ALL ON FUNCTION decrypt_sensitive_value(TEXT) FROM PUBLIC,
-    db_teacher, db_student;
-GRANT EXECUTE ON FUNCTION decrypt_sensitive_value(TEXT)
-    TO db_admin, db_security_officer;
+-- Пользователи (users)
+GRANT SELECT (id, username, role_id, is_active, created_at,
+              teacher_id, student_id, employee_id) ON users TO db_security_admin;
+GRANT SELECT (id, username, role_id, is_active, created_at) ON users TO db_auditor;
+GRANT INSERT, UPDATE (is_active, role_id) ON users TO db_security_admin;
+GRANT USAGE, SELECT ON SEQUENCE users_id_seq TO db_security_admin;
 
-GRANT SELECT ON departments, teachers, students, positions,
-    classrooms, subjects, lessons, roles TO db_security_officer;
-GRANT SELECT (id, username, role_id, teacher_id, student_id, staff_id, is_active, created_at)
-    ON users TO db_security_officer;
-GRANT SELECT ON audit_logs TO db_security_officer;
-GRANT INSERT ON audit_logs TO db_security_officer;
-GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_security_officer;
-GRANT SELECT ON grades, attendance, staff TO db_security_officer;
+-- Журнал аудита и сессии
+GRANT SELECT ON audit_logs, user_sessions TO db_auditor, db_security_admin;
+GRANT SELECT ON audit_logs TO db_reference_admin;
+GRANT SELECT ON audit_logs TO db_operator;
+GRANT SELECT ON audit_logs TO db_crypto_owner;
 
-GRANT SELECT ON departments, positions, classrooms, subjects TO db_teacher;
-GRANT SELECT (id, last_name, first_name, middle_name, department_id, position_id) ON teachers TO db_teacher;
-GRANT SELECT (id, last_name, first_name, middle_name, group_id, department_id) ON students TO db_teacher;
-GRANT SELECT ON lessons, groups TO db_teacher;
-GRANT INSERT ON audit_logs TO db_teacher;
-GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_teacher;
-GRANT SELECT, INSERT, UPDATE ON grades TO db_teacher;
-GRANT USAGE, SELECT ON SEQUENCE grades_id_seq TO db_teacher;
-GRANT SELECT, INSERT, UPDATE ON attendance TO db_teacher;
-GRANT USAGE, SELECT ON SEQUENCE attendance_id_seq TO db_teacher;
+GRANT INSERT ON audit_logs TO db_crypto_owner;
+GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_crypto_owner;
 
-GRANT SELECT ON departments, positions, classrooms, subjects TO db_student;
-GRANT SELECT (id, last_name, first_name, middle_name, group_id, department_id) ON students TO db_student;
-GRANT SELECT ON lessons TO db_student;
-GRANT INSERT ON audit_logs TO db_student;
-GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO db_student;
-GRANT SELECT ON grades, attendance, groups TO db_student;
+-- Справочники: CRUD у db_reference_admin
+GRANT INSERT, UPDATE, DELETE ON education_forms, education_levels, specialties, groups, departments, positions
+    TO db_reference_admin;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO db_reference_admin;
 
-GRANT EXECUTE ON FUNCTION compute_audit_hmac(TEXT)
-    TO db_admin, db_security_officer, db_teacher, db_student;
-GRANT EXECUTE ON FUNCTION update_own_password(TEXT)
-    TO db_admin, db_security_officer, db_teacher, db_student;
-GRANT EXECUTE ON FUNCTION get_own_password_hash()
-    TO db_admin, db_security_officer, db_teacher, db_student;
-GRANT EXECUTE ON FUNCTION update_any_password(TEXT, TEXT) TO db_admin;
+-- Функции управления паролями
+GRANT EXECUTE ON FUNCTION update_own_password(TEXT), get_own_password_hash()
+    TO db_auditor, db_security_admin, db_operator, db_reference_admin;
+GRANT EXECUTE ON FUNCTION update_any_password(TEXT, TEXT) TO db_security_admin;
+
+-- Для работы с ПДн в своём подразделении (оператор)
+GRANT SELECT, INSERT, UPDATE ON students, teachers, employees TO db_operator;
+GRANT USAGE, SELECT ON SEQUENCE students_id_seq, teachers_id_seq, employees_id_seq TO db_operator;
 
 -- Включение RLS
 ALTER TABLE teachers ENABLE ROW LEVEL SECURITY;
@@ -62,73 +53,87 @@ ALTER TABLE students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE students FORCE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
+ALTER TABLE user_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_sessions FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs FORCE ROW LEVEL SECURITY;
-ALTER TABLE grades ENABLE ROW LEVEL SECURITY;
-ALTER TABLE grades FORCE ROW LEVEL SECURITY;
-ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
-ALTER TABLE attendance FORCE ROW LEVEL SECURITY;
-ALTER TABLE staff ENABLE ROW LEVEL SECURITY;
-ALTER TABLE staff FORCE ROW LEVEL SECURITY;
 
--- Политики построчного доступа
-DROP POLICY IF EXISTS teach_admin_all ON teachers;
-CREATE POLICY teach_admin_all ON teachers FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS teach_sec_all ON teachers;
-CREATE POLICY teach_sec_all ON teachers FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS teach_teacher_dept ON teachers;
-CREATE POLICY teach_teacher_dept ON teachers FOR SELECT TO db_teacher USING (department_id = NULLIF(current_setting('app.current_department_id', true), '')::int);
-DROP POLICY IF EXISTS teach_student_deny ON teachers;
-CREATE POLICY teach_student_deny ON teachers FOR SELECT TO db_student USING (false);
-DROP POLICY IF EXISTS stud_admin_all ON students;
-CREATE POLICY stud_admin_all ON students FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS stud_sec_all ON students;
-CREATE POLICY stud_sec_all ON students FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS stud_teacher_dept ON students;
-CREATE POLICY stud_teacher_dept ON students FOR SELECT TO db_teacher USING (department_id = NULLIF(current_setting('app.current_department_id', true), '')::int);
-DROP POLICY IF EXISTS stud_student_own ON students;
-CREATE POLICY stud_student_own ON students FOR SELECT TO db_student USING (id = NULLIF(current_setting('app.current_student_id', true), '')::int);
-DROP POLICY IF EXISTS users_admin_all ON users;
-CREATE POLICY users_admin_all ON users FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS users_sec_all ON users;
-CREATE POLICY users_sec_all ON users FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS users_teacher_deny ON users;
-CREATE POLICY users_teacher_deny ON users FOR SELECT TO db_teacher USING (false);
-DROP POLICY IF EXISTS users_student_deny ON users;
-CREATE POLICY users_student_deny ON users FOR SELECT TO db_student USING (false);
-DROP POLICY IF EXISTS audit_admin_all ON audit_logs;
-CREATE POLICY audit_admin_all ON audit_logs FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS audit_sec_all ON audit_logs;
-CREATE POLICY audit_sec_all ON audit_logs FOR ALL TO db_security_officer USING (true);
-DROP POLICY IF EXISTS audit_teacher_deny ON audit_logs;
-CREATE POLICY audit_teacher_deny ON audit_logs FOR SELECT TO db_teacher USING (false);
-DROP POLICY IF EXISTS audit_teacher_insert ON audit_logs;
-CREATE POLICY audit_teacher_insert ON audit_logs FOR INSERT TO db_teacher WITH CHECK (true);
-DROP POLICY IF EXISTS audit_student_deny ON audit_logs;
-CREATE POLICY audit_student_deny ON audit_logs FOR SELECT TO db_student USING (false);
-DROP POLICY IF EXISTS audit_student_insert ON audit_logs;
-CREATE POLICY audit_student_insert ON audit_logs FOR INSERT TO db_student WITH CHECK (true);
-DROP POLICY IF EXISTS grades_admin_all ON grades;
-CREATE POLICY grades_admin_all ON grades FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS grades_sec_all ON grades;
-CREATE POLICY grades_sec_all ON grades FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS grades_teacher_dept ON grades;
-CREATE POLICY grades_teacher_dept ON grades FOR ALL TO db_teacher USING (student_id IN (SELECT id FROM students WHERE department_id = NULLIF(current_setting('app.current_department_id', true), '')::int));
-DROP POLICY IF EXISTS grades_student_own ON grades;
-CREATE POLICY grades_student_own ON grades FOR SELECT TO db_student USING (student_id = NULLIF(current_setting('app.current_student_id', true), '')::int);
-DROP POLICY IF EXISTS attendance_admin_all ON attendance;
-CREATE POLICY attendance_admin_all ON attendance FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS attendance_sec_all ON attendance;
-CREATE POLICY attendance_sec_all ON attendance FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS attendance_teacher_dept ON attendance;
-CREATE POLICY attendance_teacher_dept ON attendance FOR ALL TO db_teacher USING (student_id IN (SELECT id FROM students WHERE department_id = NULLIF(current_setting('app.current_department_id', true), '')::int));
-DROP POLICY IF EXISTS attendance_student_own ON attendance;
-CREATE POLICY attendance_student_own ON attendance FOR SELECT TO db_student USING (student_id = NULLIF(current_setting('app.current_student_id', true), '')::int);
-DROP POLICY IF EXISTS staff_admin_all ON staff;
-CREATE POLICY staff_admin_all ON staff FOR ALL TO db_admin USING (true);
-DROP POLICY IF EXISTS staff_sec_all ON staff;
-CREATE POLICY staff_sec_all ON staff FOR SELECT TO db_security_officer USING (true);
-DROP POLICY IF EXISTS staff_teacher_deny ON staff;
-CREATE POLICY staff_teacher_deny ON staff FOR SELECT TO db_teacher USING (false);
-DROP POLICY IF EXISTS staff_student_deny ON staff;
-CREATE POLICY staff_student_deny ON staff FOR SELECT TO db_student USING (false);
+-- RLS-политики (users)
+DROP POLICY IF EXISTS users_admin ON users;
+DROP POLICY IF EXISTS users_security_read ON users;
+DROP POLICY IF EXISTS users_auditor_read ON users;
+DROP POLICY IF EXISTS users_security_admin ON users;
+DROP POLICY IF EXISTS users_security_update ON users;
+DROP POLICY IF EXISTS users_security_insert ON users;
+
+CREATE POLICY users_security_admin ON users FOR SELECT TO db_security_admin USING (true);
+CREATE POLICY users_security_update ON users FOR UPDATE TO db_security_admin USING (true) WITH CHECK (true);
+CREATE POLICY users_security_insert ON users FOR INSERT TO db_security_admin WITH CHECK (true);
+CREATE POLICY users_auditor_read ON users FOR SELECT TO db_auditor USING (true);
+
+-- RLS-политики (для оператора по подразделению
+DROP POLICY IF EXISTS teachers_operator_dept ON teachers;
+DROP POLICY IF EXISTS employees_operator_dept ON employees;
+DROP POLICY IF EXISTS students_operator_dept ON students;
+
+CREATE POLICY teachers_operator_dept ON teachers FOR ALL TO db_operator
+    USING (department_id = current_setting('app.current_department_id', true)::int)
+    WITH CHECK (department_id = current_setting('app.current_department_id', true)::int);
+
+CREATE POLICY employees_operator_dept ON employees FOR ALL TO db_operator
+    USING (department_id = current_setting('app.current_department_id', true)::int)
+    WITH CHECK (department_id = current_setting('app.current_department_id', true)::int);
+
+CREATE POLICY students_operator_dept ON students FOR ALL TO db_operator
+    USING (
+        EXISTS (
+            SELECT 1 FROM specialties sp
+            WHERE sp.id = students.specialty_id
+              AND sp.department_id = current_setting('app.current_department_id', true)::int
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM specialties sp
+            WHERE sp.id = students.specialty_id
+              AND sp.department_id = current_setting('app.current_department_id', true)::int
+        )
+    );
+
+-- RLS-политики (user_sessions)
+CREATE POLICY sessions_auditor_read ON user_sessions FOR SELECT TO db_auditor USING (true);
+
+-- RLS-политики (audit_logs)
+DROP POLICY IF EXISTS audit_security_admin_read ON audit_logs;
+DROP POLICY IF EXISTS audit_auditor_read ON audit_logs;
+
+CREATE POLICY audit_security_admin_read ON audit_logs FOR SELECT TO db_security_admin USING (true);
+CREATE POLICY audit_auditor_read ON audit_logs FOR SELECT TO db_auditor USING (true);
+
+-- Администратор справочников видит только записи по справочникам
+CREATE POLICY audit_reference_admin_read ON audit_logs
+    FOR SELECT TO db_reference_admin
+    USING (table_name IN ('departments', 'positions',
+                          'education_forms', 'education_levels',
+                          'specialties', 'groups'));
+
+-- Оператор видит историю только по «людям» своего подразделения
+DROP POLICY IF EXISTS audit_operator_read ON audit_logs;
+CREATE POLICY audit_operator_read ON audit_logs
+    FOR SELECT TO db_operator
+    USING (
+        table_name IN ('students', 'teachers', 'employees')
+        AND department_id = current_setting('app.current_department_id', true)::int
+    );
+
+-- Права на функции (HMAC и сессии)
+DROP POLICY IF EXISTS audit_crypto_owner_select ON audit_logs;
+DROP POLICY IF EXISTS audit_crypto_owner_insert ON audit_logs;
+
+CREATE POLICY audit_crypto_owner_select ON audit_logs FOR SELECT TO db_crypto_owner USING (true);
+CREATE POLICY audit_crypto_owner_insert ON audit_logs FOR INSERT TO db_crypto_owner WITH CHECK (true);
+
+GRANT EXECUTE ON FUNCTION compute_audit_hmac(TEXT) TO db_security_admin, db_operator, db_auditor, db_reference_admin, db_crypto_owner;
+
+GRANT EXECUTE ON FUNCTION log_user_session_start(INT, INET) TO db_auditor, db_security_admin, db_operator, db_reference_admin;
+GRANT EXECUTE ON FUNCTION log_user_session_end(BIGINT) TO db_auditor, db_security_admin, db_operator, db_reference_admin;

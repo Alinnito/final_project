@@ -1,7 +1,7 @@
 """
 Инициализация БД DBSecGuard:
 - создание таблиц (sql/init_postgres.sql)
-- создание ролей PostgreSQL (db_admin, db_security_officer, db_teacher, db_student)
+- создание ролей PostgreSQL
 - выдача прав (GRANT/REVOKE)
 - включение RLS и создание политик
 - заполнение тестовых данных (users с Argon2id, teachers/students с шифрованием)
@@ -42,34 +42,28 @@ def seed_demo_users(cur):
 
     password_hasher = PasswordHasher()
     demo_users = [
-        ("admin_root", "AdminPass2026!", 1, None, None, 1),
-        ("sec_officer", "SecOfficer2026!", 2, None, None, 2),
-        ("teacher_ivanov", "Teacher2026!", 3, 1, None, None),
-        ("student_smirnov", "Student2026!", 4, None, 1, None),
+        ("auditor_user", "AuditorPass2026!", 1, 2),
+        ("secadmin_user", "SecAdminPass2026!", 2, 3),
+        ("dbrefadmin_user", "DbRefAdminPass2026!", 3, 4),
+        ("dboperator_user", "DbOperatorPass2026!", 4, 5),
     ]
 
-    for username, plaintext_password, role_id, teacher_id, student_id, staff_id in demo_users:
-        password_hash = password_hasher.hash(plaintext_password)
+    for username, pwd, role_id, employee_id in demo_users:
         cur.execute(
-            """
-            INSERT INTO users
-                (username, password_hash, role_id, teacher_id, student_id, staff_id)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (username, password_hash, role_id, teacher_id, student_id, staff_id),
+            "INSERT INTO users (username, password_hash, role_id, employee_id) "
+            "VALUES (%s, %s, %s, %s)",
+            (username, password_hasher.hash(pwd), role_id, employee_id),
         )
 
-    cur.execute(
-        "SELECT setval('users_id_seq', COALESCE((SELECT MAX(id) FROM users), 1))"
-    )
+    cur.execute("SELECT setval('users_id_seq', COALESCE((SELECT MAX(id) FROM users), 1))")
 
 def main():
     cfg = DatabaseConfig()
     role_passwords = {
-        "db_admin": cfg.admin_password,
-        "db_security_officer": cfg.security_officer_password,
-        "db_teacher": cfg.teacher_password,
-        "db_student": cfg.student_password,
+        "db_auditor": cfg.auditor_password,
+        "db_security_admin": cfg.security_admin_password,
+        "db_operator": cfg.operator_password,
+        "db_reference_admin": cfg.reference_admin_password,
     }
 
     missing = [role for role, password in role_passwords.items() if not password]
@@ -92,11 +86,11 @@ def main():
                 set_role_password(cur, role, password)
 
             execute_sql_file(cur, "sql/triggers.sql")
-            execute_sql_file(cur, "sql/permissions.sql")
-            execute_sql_file(cur, "sql/seed_data.sql")
             execute_sql_file(cur, "sql/masking_functions.sql")
             execute_sql_file(cur, "sql/masking_views.sql")
+            execute_sql_file(cur, "sql/permissions.sql")
             execute_sql_file(cur, "sql/masking_permissions.sql")
+            execute_sql_file(cur, "sql/seed_data.sql")
             seed_demo_users(cur)
     finally:
         conn.close()

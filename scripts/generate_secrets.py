@@ -13,10 +13,10 @@ SECRETS_PATH = BASE_DIR / "secrets.env"
 
 def main():
     lines = [
-        f"DB_ADMIN_PASSWORD={secrets.token_urlsafe(32)}",
-        f"DB_SECURITY_OFFICER_PASSWORD={secrets.token_urlsafe(32)}",
-        f"DB_TEACHER_PASSWORD={secrets.token_urlsafe(32)}",
-        f"DB_STUDENT_PASSWORD={secrets.token_urlsafe(32)}",
+        f"DB_AUDITOR_PASSWORD={secrets.token_urlsafe(32)}",
+        f"DB_SECURITY_ADMIN_PASSWORD={secrets.token_urlsafe(32)}",
+        f"DB_OPERATOR_PASSWORD={secrets.token_urlsafe(32)}",
+        f"DB_REFERENCE_ADMIN_PASSWORD={secrets.token_urlsafe(32)}",
     ]
 
     SECRETS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
