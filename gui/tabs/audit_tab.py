@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
 )
 
-from core.rbac_manager import Permission
+from core.rbac_manager import Permission, Role
 from gui.context import TabContext
 
 class AuditTab(QWidget):
@@ -27,17 +27,16 @@ class AuditTab(QWidget):
 
         filter_bar.addStretch()
 
-        btn_verify = QPushButton("Проверить целостность (HMAC)")
-        btn_verify.clicked.connect(self._verify_audit_integrity)
-        filter_bar.addWidget(btn_verify)
+        u = self.context.current_user
+        if u.has_permission(Permission.VERIFY_AUDIT_INTEGRITY):
+            btn_verify = QPushButton("Проверить целостность (HMAC)")
+            btn_verify.clicked.connect(self._verify_audit_integrity)
+            filter_bar.addWidget(btn_verify)
 
-        btn_export = QPushButton("Экспорт журнала (JSON)")
-        btn_export.clicked.connect(self._export_audit_json)
-        filter_bar.addWidget(btn_export)
-
-        btn_import = QPushButton("Импорт журнала (JSON)")
-        btn_import.clicked.connect(self._import_audit_json)
-        filter_bar.addWidget(btn_import)
+        if u.has_permission(Permission.EXPORT_INCIDENTS):
+            btn_export = QPushButton("Экспорт журнала (JSON)")
+            btn_export.clicked.connect(self._export_audit_json)
+            filter_bar.addWidget(btn_export)
 
         layout.addLayout(filter_bar)
 
@@ -51,6 +50,9 @@ class AuditTab(QWidget):
         layout.addWidget(self.table_audit)
 
     def refresh(self):
+        """
+        Загрузка данных
+        """
         self.context.audit.reload()
         records = self.context.audit.records
         self.table_audit.setRowCount(len(records))
@@ -70,6 +72,15 @@ class AuditTab(QWidget):
             self.table_audit.setItem(idx, 5, QTableWidgetItem(display))
 
     def _verify_audit_integrity(self):
+        """
+        Проверка целостности
+        """
+        u = self.context.current_user
+        if not u.has_permission(Permission.VERIFY_AUDIT_INTEGRITY):
+            QMessageBox.warning(self, "Доступ запрещён",
+                                "Проверка целостности недоступна для вашей роли")
+            return
+
         self.context.audit.reload()
         corrupted = self.context.audit.verify_all_records()
         if not corrupted:
@@ -84,6 +95,9 @@ class AuditTab(QWidget):
             )
 
     def _export_audit_json(self):
+        """
+        Экспорт JSON
+        """
         u = self.context.current_user
         if not u.has_permission(Permission.EXPORT_INCIDENTS):
             QMessageBox.warning(self, "Доступ запрещён", "Нет прав на экспорт.")
@@ -107,39 +121,3 @@ class AuditTab(QWidget):
             )
         except Exception as e:
             QMessageBox.critical(self, "Ошибка", f"Не удалось сохранить:\n{e}")
-
-    def _import_audit_json(self):
-        u = self.context.current_user
-        if not u.has_permission(Permission.IMPORT_AUDIT_LOGS):
-            QMessageBox.warning(self, "Доступ запрещён", "Импорт недоступен")
-            return
-
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите файл для импорта", "", "JSON Files (*.json)"
-        )
-        if not path:
-            return
-
-        msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Question)
-        msg.setWindowTitle("Подтверждение импорта")
-        msg.setText("Импорт ПОЛНОСТЬЮ ЗАМЕНИТ текущий журнал.\nПродолжить?")
-        btn_yes = msg.addButton("Да, продолжить", QMessageBox.YesRole)
-        btn_no = msg.addButton("Отмена", QMessageBox.NoRole)
-        msg.setDefaultButton(btn_no)
-        msg.exec()
-        if msg.clickedButton() != btn_yes:
-            return
-
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                json_data = f.read()
-            count = self.context.audit.import_from_json(json_data)
-            QMessageBox.information(
-                self, "Импорт завершён",
-                f"Восстановлено записей: {count}"
-            )
-            self.refresh()
-            self._verify_audit_integrity()
-        except Exception as e:
-            QMessageBox.critical(self, "Ошибка импорта", f"Не удалось:\n{e}")

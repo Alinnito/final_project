@@ -2,7 +2,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
     QLabel, QPushButton, QMessageBox, QStackedWidget,
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 
 from core.audit_logger import AuditLogger
 from core.rbac_manager import RBACManager, Permission
@@ -28,7 +28,7 @@ class MainWindow(QMainWindow):
     def __init__(self, rbac=None, current_user=None, db_connector=None):
         super().__init__()
         self.logout_requested = False
-        self.setWindowTitle("DBSecGuard — Комплексная система защиты баз данных PostgreSQL")
+        self.setWindowTitle("DBSecGuard - Комплексная система защиты баз данных PostgreSQL")
         self.resize(1150, 750)
         self.setStyleSheet(DARK_STYLE)
 
@@ -40,6 +40,8 @@ class MainWindow(QMainWindow):
         self.current_user = current_user
 
         can_view_audit = self.current_user.has_permission(Permission.VIEW_AUDIT_LOGS)
+        self._can_verify = self.current_user.has_permission(Permission.VERIFY_AUDIT_INTEGRITY)
+
         self.audit = AuditLogger(
             db_connector=self.db, load_history=can_view_audit
         )
@@ -53,6 +55,13 @@ class MainWindow(QMainWindow):
 
         self.init_ui()
 
+        # Отложенная проверка целостности после show()
+        if self._can_verify and self.audit.records:
+            QTimer.singleShot(0, self._initial_integrity_check)
+
+        # Таймер для сохранения checkpoint
+        self._start_checkpoint_timer(self._can_verify)
+
         # Проверка целостности и Checkpoint при запуске
         if can_view_audit and self.audit.records:
             corrupted = self.audit.verify_all_records()
@@ -63,6 +72,9 @@ class MainWindow(QMainWindow):
                 )
             else:
                 self.audit.export_checkpoint()
+
+        # Периодический экспорт checkpoint
+        self._start_checkpoint_timer(self._can_verify)
 
     # Интерфейс
     def init_ui(self):
@@ -134,16 +146,7 @@ class MainWindow(QMainWindow):
         if u.has_permission(Permission.MANAGE_USERS):
             self.tabs.addTab(UsersTab(self.context), "👥 Пользователи")
 
-        '''if u.has_permission(Permission.VIEW_STUDENTS):
-            self.tabs.addTab(StudentsTab(self.context), "🎓 Мои студенты")
-
-        if u.has_permission(Permission.VIEW_GRADES):
-            self.tabs.addTab(GradesTab(self.context), "📝 Оценки и посещаемость")
-
-        if u.has_permission(Permission.VIEW_LESSONS):
-            self.tabs.addTab(LessonsTab(self.context), "📅 Моё расписание")
-
-        if u.has_permission(Permission.VIEW_SETTINGS):
+        '''if u.has_permission(Permission.VIEW_SETTINGS):
             self.tabs.addTab(SettingsTab(self.context), "⚙️ Настройки")
 
         if u.has_permission(Permission.VIEW_HELP):
@@ -178,9 +181,46 @@ class MainWindow(QMainWindow):
         """Вернуться к вкладкам"""
         self.stack.setCurrentIndex(0)
 
-    def closeEvent(self, event):
+    def _start_checkpoint_timer(self, can_verify: bool):
+        """Запускает таймер периодического экспорта checkpoint """
+        if not can_verify:
+            return
+
+        self._checkpoint_timer = QTimer(self)
+        self._checkpoint_timer.setInterval(5 * 60 * 1000)  # 5 минут
+        self._checkpoint_timer.timeout.connect(self._periodic_checkpoint)
+        self._checkpoint_timer.start()
+
+    def _periodic_checkpoint(self):
+        """Периодический экспорт checkpoint (только если целостность не нарушена)"""
         try:
-            if self.audit.records:
+            self.audit.reload()  # перечитать журнал из БД (на случай новых записей)
+            self.audit.export_checkpoint_safe()
+        except Exception:
+            pass
+
+    def _initial_integrity_check(self):
+        """Проверка целостности при запуске"""
+        corrupted = self.audit.verify_all_records()
+        if corrupted:
+            QMessageBox.warning(
+                self, "Нарушение целостности аудита",
+                f"При запуске обнаружены повреждённые записи: {corrupted}"
+            )
+        else:
+            self.audit.export_checkpoint()
+
+    def closeEvent(self, event):
+        # Остановить таймер checkpoint
+        try:
+            if self._checkpoint_timer:
+                self._checkpoint_timer.stop()
+        except Exception:
+            pass
+
+        # Финальный checkpoint
+        try:
+            if self._can_verify and self.audit.records:
                 self.audit.export_checkpoint_safe()
         except Exception:
             pass
