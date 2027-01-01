@@ -6,24 +6,25 @@ from enum import Enum
 from typing import Dict, Optional
 
 class Permission(Enum):
+    # Просмотр форм
+    VIEW_DASHBOARD      = "view_dashboard"
+    VIEW_AUDIT_LOGS     = "view_audit_logs"
+    MANAGE_USERS        = "manage_users"
+    VIEW_PEOPLE         = "view_people"
+    MANAGE_DIRECTORIES  = "manage_directories"
+    IMPORT_DATA         = "import_data"
+    VIEW_REPORTS        = "view_reports"
+    VIEW_SETTINGS       = "view_settings"
+    VIEW_HELP           = "view_help"
+
+    # Действия внутри вкладок
+    VERIFY_AUDIT_INTEGRITY = "verify_audit_integrity"
+    EXPORT_INCIDENTS = "export_incidents"
+
+    # Доступ к данным
     READ_PUBLIC = "read_public"
     READ_SENSITIVE = "read_sensitive"
-    WRITE_DATA = "write_data"
-    EXECUTE_DDL = "execute_ddl"
-    CONFIGURE_SECURITY = "configure_security"
-    VIEW_AUDIT_LOGS = "view_audit_logs"
-    EXPORT_INCIDENTS = "export_incidents"
-    IMPORT_AUDIT_LOGS = "import_audit_logs"
-    IMPORT_DATA = "import_data"
 
-    # Просмотр форм
-    VIEW_DASHBOARD = "view_dashboard"
-    MANAGE_USERS = "manage_users"
-    VIEW_SETTINGS = "view_settings"
-    VIEW_STUDENTS = "view_students"
-    VIEW_LESSONS = "view_lessons"
-    VIEW_GRADES = "view_grades"
-    VIEW_HELP = "view_help"
 
 class Role(Enum):
     AUDITOR = "db_auditor"
@@ -32,35 +33,40 @@ class Role(Enum):
     OPERATOR = "db_operator"
 
 ROLE_PERMISSIONS = {
-    Role.REFERENCE_ADMIN : {
+    Role.REFERENCE_ADMIN: {
         Permission.READ_PUBLIC,
-        Permission.WRITE_DATA,
         Permission.VIEW_AUDIT_LOGS,
+        Permission.MANAGE_DIRECTORIES,
         Permission.VIEW_SETTINGS,
         Permission.VIEW_HELP,
     },
     Role.SECURITY_ADMIN: {
         Permission.READ_PUBLIC,
-        Permission.CONFIGURE_SECURITY,
-        Permission.VIEW_AUDIT_LOGS,
-        Permission.EXPORT_INCIDENTS,
         Permission.VIEW_DASHBOARD,
+        Permission.VIEW_AUDIT_LOGS,
+        Permission.VERIFY_AUDIT_INTEGRITY,
+        Permission.EXPORT_INCIDENTS,
         Permission.MANAGE_USERS,
+        Permission.VIEW_REPORTS,
         Permission.VIEW_SETTINGS,
         Permission.VIEW_HELP,
     },
     Role.OPERATOR: {
         Permission.READ_PUBLIC,
-        Permission.WRITE_DATA,
+        Permission.READ_SENSITIVE,
+        Permission.VIEW_PEOPLE,
         Permission.IMPORT_DATA,
+        Permission.VIEW_REPORTS,
         Permission.VIEW_SETTINGS,
-        Permission.VIEW_GRADES,
-        Permission.VIEW_HELP
+        Permission.VIEW_HELP,
     },
     Role.AUDITOR: {
         Permission.READ_PUBLIC,
         Permission.VIEW_DASHBOARD,
         Permission.VIEW_AUDIT_LOGS,
+        Permission.VERIFY_AUDIT_INTEGRITY,
+        Permission.EXPORT_INCIDENTS,
+        Permission.VIEW_REPORTS,
         Permission.VIEW_SETTINGS,
         Permission.VIEW_HELP,
     },
