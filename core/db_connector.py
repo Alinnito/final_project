@@ -10,10 +10,10 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 ROLE_TO_DB_USER = {
-    "admin": ("db_admin", "admin_password"),
-    "security_officer": ("db_security_officer", "security_officer_password"),
-    "teacher": ("db_teacher", "teacher_password"),
-    "student": ("db_student", "student_password"),
+    "db_reference_admin": ("db_reference_admin", "reference_admin_password"),
+    "db_security_admin": ("db_security_admin", "security_admin_password"),
+    "db_operator": ("db_operator", "operator_password"),
+    "db_auditor": ("db_auditor", "auditor_password"),
 }
 
 class DBConnector:
@@ -46,7 +46,7 @@ class DBConnector:
     def connect_as_role(self, role_code: str):
         """
         Переподключается к PostgreSQL под ролью, соответствующей роли приложения.
-        role_code — значение Role.value ("admin", "security_officer", ...)
+        role_code — значение Role.value
         """
         if role_code not in ROLE_TO_DB_USER:
             raise ValueError(f"Неизвестная роль: {role_code}")
@@ -85,14 +85,17 @@ class DBConnector:
             ph = PasswordHasher()
             cursor = self.conn.cursor()
             cursor.execute(
-                "SELECT u.username, u.password_hash, r.code, "
-                "COALESCE(t.department_id, s.department_id, st.department_id) AS department_id, "
-                "u.teacher_id, u.student_id, u.staff_id "
+                "SELECT u.id, u.username, u.password_hash, r.code, "
+                "COALESCE(t.department_id, e.department_id, "
+                "         (SELECT sp.department_id "
+                "            FROM students s "
+                "            JOIN specialties sp ON sp.id = s.specialty_id "
+                "           WHERE s.id = u.student_id)) AS department_id, "
+                "u.teacher_id, u.student_id, u.employee_id "
                 "FROM users u "
                 "JOIN roles r ON u.role_id = r.id "
                 "LEFT JOIN teachers t ON u.teacher_id = t.id "
-                "LEFT JOIN students s ON u.student_id = s.id "
-                "LEFT JOIN staff st ON u.staff_id = st.id "
+                "LEFT JOIN employees e ON u.employee_id = e.id "
                 "WHERE u.username = %s AND u.is_active = TRUE",
                 (username,)
             )
@@ -100,46 +103,41 @@ class DBConnector:
             if not row:
                 return None
 
-            stored_hash = row[1]
+            stored_hash = row[2]
             try:
                 ph.verify(stored_hash, password)
             except VerifyMismatchError:
                 return None
 
             return {
-                "username": row[0],
-                "role": row[2],
-                "department_id": row[3],
-                "teacher_id": row[4],
-                "student_id": row[5],
-                "staff_id": row[6],
+                "user_id": row[0],
+                "username": row[1],
+                "role": row[3],
+                "department_id": row[4],
+                "teacher_id": row[5],
+                "student_id": row[6],
+                "employee_id": row[7],
             }
         except Exception:
             return None
 
-    def execute_query(self, query: str, department_id: Optional[int] = None, student_id: Optional[int] = None,
+    def execute_query(self, query: str, department_id: Optional[int] = None,
                       username: Optional[str] = None, params: Optional[tuple] = None):
         """
         Выполняет SQL-запрос.
-        Если передан department_id — устанавливает контекст RLS
+        Если передан department_id, устанавливает контекст RLS
         (app.current_department_id) в рамках текущей транзакции через SET LOCAL.
         Контекст автоматически очищается после COMMIT/ROLLBACK.
         """
         try:
             cursor = self.conn.cursor()
             if department_id is not None:
-                cursor.execute("BEGIN")
                 cursor.execute(
-                    "SELECT set_config('app.current_department_id', %s, true)",
+                    "SELECT set_config('app.current_department_id', %s, false)",
                     (str(department_id),)
                 )
-                if student_id is not None:
-                    cursor.execute(
-                        "SELECT set_config('app.current_student_id', %s, true)",
-                        (str(student_id),)
-                    )
             if username is not None:
-                cursor.execute("SELECT set_config('app.current_username', %s, true)",
+                cursor.execute("SELECT set_config('app.current_username', %s, false)",
                                (username,))
 
             if params:

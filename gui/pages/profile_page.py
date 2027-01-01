@@ -37,7 +37,7 @@ class ProfilePage(QWidget):
 
         self.lbl_teacher_id = None
         self.lbl_student_id = None
-        self.lbl_staff_id = None
+        self.lbl_employee_id = None
 
         u = self.context.current_user
         if u.teacher_id:
@@ -46,9 +46,9 @@ class ProfilePage(QWidget):
         elif u.student_id:
             self.lbl_student_id = QLabel()
             form.addRow("ID студента:", self.lbl_student_id)
-        elif u.staff_id:
-            self.lbl_staff_id = QLabel()
-            form.addRow("ID сотрудника:", self.lbl_staff_id)
+        elif u.employee_id:
+            self.lbl_employee_id = QLabel()
+            form.addRow("ID сотрудника:", self.lbl_employee_id)
 
         self.lbl_ip = QLabel()
         form.addRow("IP-адрес:", self.lbl_ip)
@@ -79,8 +79,8 @@ class ProfilePage(QWidget):
             self.lbl_teacher_id.setText(str(u.teacher_id))
         if self.lbl_student_id is not None:
             self.lbl_student_id.setText(str(u.student_id))
-        if self.lbl_staff_id is not None:
-            self.lbl_staff_id.setText(str(u.staff_id))
+        if self.lbl_employee_id is not None:
+            self.lbl_employee_id.setText(str(u.employee_id))
         self.lbl_ip.setText(u.ip_address)
 
     def _open_change_password(self):

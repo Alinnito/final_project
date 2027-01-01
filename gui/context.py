@@ -16,28 +16,35 @@ class TabContext:
     audit: Optional[AuditLogger] = None
 
     def get_display_name(self) -> str:
-        """ФИО пользователя (teacher/student/staff) или username."""
+        """ФИО пользователя (teacher/student/employee) или username."""
         u = self.current_user
+        is_operator = (u.role.value == "db_operator")
         try:
             if u.teacher_id:
+                table = "teachers" if is_operator else "teachers_masked"
                 _, rows = self.db.execute_query(
-                    f"SELECT last_name, first_name, middle_name FROM teachers WHERE id = {u.teacher_id}",
+                    f"SELECT last_name, first_name, middle_name FROM {table} WHERE id = %s",
                     department_id=u.department_id,
+                    params=(u.teacher_id,),
                 )
                 if rows:
                     return " ".join(p for p in rows[0] if p)
             if u.student_id:
+                table = "students" if is_operator else "students_masked"
                 _, rows = self.db.execute_query(
-                    f"SELECT last_name, first_name, middle_name FROM students WHERE id = {u.student_id}",
+                    f"SELECT last_name, first_name, middle_name FROM {table} WHERE id = %s",
                     department_id=u.department_id,
                     student_id=u.student_id,
+                    params=(u.student_id,),
                 )
                 if rows:
                     return " ".join(p for p in rows[0] if p)
-            if u.staff_id:
+            if u.employee_id:
+                table = "employees" if is_operator else "employees_masked"
                 _, rows = self.db.execute_query(
-                    f"SELECT last_name, first_name, middle_name FROM staff WHERE id = {u.staff_id}",
+                    f"SELECT last_name, first_name, middle_name FROM {table} WHERE id = %s",
                     department_id=u.department_id,
+                    params=(u.employee_id,),
                 )
                 if rows:
                     return " ".join(p for p in rows[0] if p)

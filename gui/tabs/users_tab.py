@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
     QTableWidgetItem, QHeaderView, QMessageBox, QDialog, QFormLayout,
-    QLineEdit, QComboBox, QDateEdit,
+    QLineEdit, QComboBox
 )
 from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
@@ -378,14 +378,14 @@ class UsersTab(QWidget):
                         return
 
                     profile_query = (
-                        "INSERT INTO staff "
+                        "INSERT INTO employees "
                         "(last_name, first_name, middle_name, position_id, department_id, phone, email, hire_date) "
                         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
                     )
                     profile_params = (
                         last_name, first_name, middle_name, position_id, dept_id, phone, email, hire_date,
                     )
-                    user_col = "staff_id"
+                    user_col = "employee_id"
 
                 # Проверка уникальности username
                 _, existing = self.context.db.execute_query(
@@ -400,9 +400,8 @@ class UsersTab(QWidget):
                 # Атомарная транзакция (2 INSERT)
                 cursor = self.context.db.conn.cursor()
                 try:
-                    cursor.execute("BEGIN")
                     cursor.execute(
-                        "SELECT set_config('app.current_department_id', %s, true)",
+                        "SELECT set_config('app.current_department_id', %s, false)",
                         (str(self.context.current_user.department_id),),
                     )
                     cursor.execute(profile_query, profile_params)

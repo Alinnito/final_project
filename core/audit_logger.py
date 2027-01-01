@@ -17,7 +17,6 @@ class AuditRecord:
     record_id: int
     timestamp: str
     username: str
-    client_ip: str
     operation_type: str
     query_text: Optional[str]
     table_name: Optional[str]
@@ -42,7 +41,6 @@ class AuditLogger:
             str(r.record_id),
             r.prev_hash,
             r.username,
-            r.client_ip,
             r.operation_type,
             r.query_text or "",
             r.table_name or "",
@@ -57,7 +55,7 @@ class AuditLogger:
         try:
             cursor = self.db.conn.cursor()
             cursor.execute(
-                "SELECT id, event_time, username, client_ip, operation_type, "
+                "SELECT id, event_time, username, operation_type, "
                 "query_text, table_name, record_id, "
                 "old_data::text, new_data::text, "
                 "prev_hash, integrity_hmac "
@@ -66,10 +64,10 @@ class AuditLogger:
             for row in cursor.fetchall():
                 rec = AuditRecord(
                     record_id=row[0], timestamp=str(row[1]),
-                    username=row[2], client_ip=row[3], operation_type=row[4],
-                    query_text=row[5], table_name=row[6], record_id_ref=row[7],
-                    old_data=row[8], new_data=row[9],
-                    prev_hash=row[10], integrity_hmac=row[11]
+                    username=row[2], operation_type=row[3],
+                    query_text=row[4], table_name=row[5], record_id_ref=row[6],
+                    old_data=row[7], new_data=row[8],
+                    prev_hash=row[9], integrity_hmac=row[10]
                 )
                 self.records.append(rec)
                 if rec.record_id >= self._counter:
@@ -77,7 +75,7 @@ class AuditLogger:
         except Exception:
             return
 
-    def log_event(self, username: str, client_ip: str, query: str) -> AuditRecord:
+    def log_event(self, username: str, query: str) -> AuditRecord:
         """Регистрирует событие доступа к БД"""
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         op = "SELECT"
@@ -101,7 +99,7 @@ class AuditLogger:
 
         # Единая HMAC-строка
         data = "|".join([
-            str(record_id), prev_hash, username, client_ip, op,
+            str(record_id), prev_hash, username, op,
             query or "", "", "", "", "",
         ])
 
@@ -111,10 +109,10 @@ class AuditLogger:
 
         try:
             cursor.execute(
-                "INSERT INTO audit_logs (id, event_time, username, client_ip, operation_type, "
+                "INSERT INTO audit_logs (id, event_time, username, operation_type, "
                 "query_text, prev_hash, integrity_hmac) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (record_id, ts, username, client_ip, op, query, prev_hash, hmac_sig),
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (record_id, ts, username, op, query, prev_hash, hmac_sig),
             )
             self.db.conn.commit()
         except Exception as e:
@@ -123,7 +121,7 @@ class AuditLogger:
 
         record = AuditRecord(
             record_id=record_id, timestamp=ts,
-            username=username, client_ip=client_ip, operation_type=op,
+            username=username, operation_type=op,
             query_text=query, table_name=None, record_id_ref=None,
             old_data=None, new_data=None,
             prev_hash=prev_hash, integrity_hmac=hmac_sig
@@ -173,7 +171,7 @@ class AuditLogger:
 
             prev_hash = r.integrity_hmac
 
-        # Проверка checkpoint (если есть)
+        # Проверка checkpoint
         cp_corrupted = self._verify_checkpoint()
         if cp_corrupted:
             corrupted_ids.append(cp_corrupted)
@@ -243,7 +241,7 @@ class AuditLogger:
         if not isinstance(records_data, list) or not records_data:
             raise RuntimeError("Ожидается непустой JSON-массив записей")
 
-        required = {"record_id", "timestamp", "username", "client_ip",
+        required = {"record_id", "timestamp", "username",
                     "prev_hash", "integrity_hmac"}
         for i, r in enumerate(records_data):
             missing = required - set(r.keys())
@@ -263,7 +261,7 @@ class AuditLogger:
             for r in records_sorted:
                 cursor.execute(
                     "INSERT INTO audit_logs "
-                    "(id, event_time, username, client_ip, operation_type, "
+                    "(id, event_time, username, operation_type, "
                     "query_text, table_name, record_id, old_data, new_data, "
                     "prev_hash, integrity_hmac) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -271,7 +269,6 @@ class AuditLogger:
                         r["record_id"],
                         r["timestamp"],
                         r["username"],
-                        r["client_ip"],
                         r["operation_type"],
                         r.get("query_text"),
                         r.get("table_name"),

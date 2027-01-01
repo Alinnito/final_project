@@ -44,7 +44,7 @@ class AuditTab(QWidget):
         self.table_audit = QTableWidget()
         self.table_audit.setColumnCount(6)
         self.table_audit.setHorizontalHeaderLabels([
-            "ID", "Время", "Пользователь", "IP-адрес", "Операция", "Запрос",
+            "ID", "Время", "Пользователь", "Таблица", "Операция", "Запрос",
         ])
         self.table_audit.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table_audit.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
@@ -58,7 +58,7 @@ class AuditTab(QWidget):
             self.table_audit.setItem(idx, 0, QTableWidgetItem(str(r.record_id)))
             self.table_audit.setItem(idx, 1, QTableWidgetItem(r.timestamp))
             self.table_audit.setItem(idx, 2, QTableWidgetItem(r.username))
-            self.table_audit.setItem(idx, 3, QTableWidgetItem(r.client_ip))
+            self.table_audit.setItem(idx, 3, QTableWidgetItem(r.table_name ))
             self.table_audit.setItem(idx, 4, QTableWidgetItem(r.operation_type))
 
             if r.query_text:
