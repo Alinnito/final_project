@@ -118,10 +118,36 @@ class LoginDialog(QDialog):
             )
             return
 
+        # Установить контекст сессии для RLS (на всю сессию, is_local=false)
+        try:
+            self.db.execute_query(
+                "SELECT set_config('app.current_department_id', %s, false)",
+                params=(str(user["department_id"] or 1),),
+            )
+            self.db.execute_query(
+                "SELECT set_config('app.current_username', %s, false)",
+                params=(user["username"],),
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "Ошибка контекста", str(e))
+            return
+
+        # Записать вход в user_sessions
+        try:
+            _, rows = self.db.execute_query(
+                "SELECT log_user_session_start(%s, %s::inet)",
+                params=(user["user_id"], ip),
+            )
+            db_session_id = rows[0][0] if rows else None
+        except Exception as e:
+            QMessageBox.critical(self, "Ошибка сессии", str(e))
+            return
+
         self.session = self.rbac.create_session(
             user["username"], user["role"], ip, user["department_id"],
             teacher_id=user.get("teacher_id"),
             student_id=user.get("student_id"),
-            staff_id=user.get("staff_id"),
+            employee_id=user.get("employee_id"),
+            db_session_id=db_session_id,
         )
         self.accept()

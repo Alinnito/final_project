@@ -166,6 +166,7 @@ class MainWindow(QMainWindow):
         if msg.clickedButton() != btn_yes:
             return
         self.logout_requested = True
+        self.close()
         try:
             self.db.close()
         except Exception:
@@ -183,5 +184,21 @@ class MainWindow(QMainWindow):
                 self.audit.export_checkpoint_safe()
         except Exception:
             pass
+
+        # Закрыть сессию в БД
+        try:
+            sid = getattr(self.current_user, "db_session_id", None)
+            if sid:
+                self.db.execute_query(
+                    "SELECT log_user_session_end(%s)",
+                    params=(sid,),
+                )
+        except Exception:
+            pass
+        try:
+            self.db.close()
+        except Exception:
+            pass
+        self.db.is_connected = False
         super().closeEvent(event)
         self.closed_signal.emit()
